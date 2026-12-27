@@ -184,6 +184,12 @@ fun LyricsSourcesDialog(
 
             AlertRule()
             AlertAction(
+                label = stringResource(R.string.lyrics_clear_cache),
+                emphasised = false,
+                onClick = { com.music.bitchord.data.lyrics.LyricsRepository.cache?.clear() },
+            )
+            AlertRule()
+            AlertAction(
                 label = stringResource(R.string.reset_to_default),
                 emphasised = false,
                 onClick = AppSettings::resetLyricsSourceSettings,

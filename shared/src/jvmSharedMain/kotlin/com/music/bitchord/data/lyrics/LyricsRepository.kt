@@ -70,6 +70,17 @@ object LyricsRepository {
     data class Result(val source: LyricsSource, val lines: List<LyricLine>)
 
     /**
+     * Persistent lyrics cache, injected by the app (its cache directory).
+     * Null on desktop/tests that never set it — lookups then go straight to
+     * the providers, exactly as before.
+     */
+    @Volatile var cache: LyricsCache? = null
+
+    /** Every candidate from the last automatic lookup, best first. */
+    @Volatile var lastCandidates: List<Result> = emptyList()
+        private set
+
+    /**
      * [sources] is the user's pick from Settings; anything not in it is not
      * contacted at all. An empty set means no lyrics, which is the same answer
      * as switching the feature off. [order] is tried first-to-last; a source
@@ -109,11 +120,23 @@ object LyricsRepository {
         if (sources.size <= 1) {
             return lookup(videoId, title, artist, durationMs, album, sources, order, prioritizeSyllableSync, isrc, onSourceStarted, onSourceResult, onSourceCancelled)
         }
+        cache?.get(videoId, title, artist)?.let { hit ->
+            return when (hit) {
+                is LyricsCache.Lookup.Hit ->
+                    runCatching { Result(LyricsSource.valueOf(hit.source), hit.lines) }.getOrNull()
+                        ?.also { lastCandidates = listOf(it) }
+                LyricsCache.Lookup.Negative -> null
+            }
+        }
         val answer = kotlinx.coroutines.CompletableDeferred<Result?>()
         recent[videoId] = answer
         return try {
             lookup(videoId, title, artist, durationMs, album, sources, order, prioritizeSyllableSync, isrc, onSourceStarted, onSourceResult, onSourceCancelled)
-                .also { answer.complete(it) }
+                .also { found ->
+                    if (found != null) cache?.put(videoId, title, artist, found.source.name, found.lines)
+                    else cache?.putNegative(videoId, title, artist)
+                    answer.complete(found)
+                }
         } catch (error: Throwable) {
             // Cancelled or failed: nothing to share, and a waiting device
             // should look elsewhere rather than be told "no lyrics".
@@ -230,23 +253,58 @@ object LyricsRepository {
         racing: List<Pair<LyricsSource, suspend () -> Result?>>,
         prioritizeSyllableSync: Boolean,
     ): Result? {
-        var lineSynced: Result? = null
-        var plain: Result? = null
-        for ((source, await) in racing) {
-            // If we already found a line-synced or better result, skip Genius completely
-            if ((lineSynced ?: plain) != null && source == LyricsSource.GENIUS) continue
-
-            val found = runCatching { await() }.getOrNull() ?: continue
-            if (found.lines.any { it.isWordSynced }) return found
-            if (found.lines.any { it.timeMs > 0 }) {
-                if (!prioritizeSyllableSync) return found
-                if (lineSynced == null) lineSynced = found
-            } else if (plain == null) {
-                plain = found
+        if (!prioritizeSyllableSync) {
+            var plain: Result? = null
+            for ((source, await) in racing) {
+                if (plain != null && source == LyricsSource.GENIUS) continue
+                val found = runCatching { await() }.getOrNull() ?: continue
+                if (found.lines.any { it.timeMs > 0 }) return found.also { lastCandidates = listOf(it) }
+                if (plain == null) plain = found
             }
+            return plain.also { lastCandidates = listOfNotNull(it) }
         }
-        return lineSynced ?: plain
+        // Word-sync is the highest priority: collect every provider's answer
+        // within the deadline instead of stopping at the first success, then
+        // rank by quality. Providers already run concurrently, so collecting
+        // costs the slowest answer, not the sum.
+        val collected = mutableListOf<Pair<Int, Result>>()
+        for ((index, pair) in racing.withIndex()) {
+            val (source, await) = pair
+            if (collected.isNotEmpty() && source == LyricsSource.GENIUS) continue
+            val found = withTimeoutOrNull(COLLECT_DEADLINE_MS) {
+                runCatching { await() }.getOrNull()
+            } ?: continue
+            collected += index to found
+        }
+        val ranked = collected
+            .sortedWith(compareByDescending<Pair<Int, Result>> { quality(it.second) }
+                .thenBy { it.first })
+            .map { it.second }
+        lastCandidates = ranked
+        return ranked.firstOrNull()
     }
+
+    /**
+     * Quality of a candidate: word-synced beats line-synced beats plain,
+     * always; within a tier, more timed/word-timed lines and fuller coverage
+     * win. Provider priority breaks remaining ties in [pick].
+     */
+    internal fun quality(result: Result): Double {
+        val lines = result.lines.filter { it.text.isNotBlank() }
+        if (lines.isEmpty()) return 0.0
+        val wordFraction = lines.count { it.isWordSynced }.toDouble() / lines.size
+        val timedFraction = lines.count { it.timeMs > 0 }.toDouble() / lines.size
+        val tier = when {
+            wordFraction > 0.3 -> 3.0
+            timedFraction > 0.3 -> 2.0
+            else -> 1.0
+        }
+        return tier + wordFraction * 0.6 + timedFraction * 0.3 +
+            minOf(lines.size, 80) / 80.0 * 0.1
+    }
+
+    /** Longest the collect-all phase waits for stragglers. */
+    private const val COLLECT_DEADLINE_MS = 12_000L
 
     private suspend fun fetch(
         source: LyricsSource,
@@ -271,11 +329,12 @@ object LyricsRepository {
                     ?: BiniLyrics.lyrics(title, artist, durationMs, album, isrc, get))
                     ?.also { remember(videoId, it.isrc) }
                     ?.lines
-            LyricsSource.UNISON -> Unison.lyrics(title, artist, durationMs, album)
+            LyricsSource.AMLL -> AmllLyrics.lyrics(title, artist, durationMs, album)
+            LyricsSource.UNISON -> Unison.lyrics(title, artist, durationMs, album, videoId)
             LyricsSource.SIMP_MUSIC -> SimpMusicLyrics.lyrics(videoId, durationMs)
             LyricsSource.YOUTUBE_TRANSCRIPT -> YouTubeTranscriptLyrics.lyrics(videoId)
             LyricsSource.YOUTUBE_MUSIC -> YouTubeMusicLyrics.lyrics(videoId)
-            LyricsSource.LRCLIB -> LrcLib.lyrics(title, artist, durationMs)
+            LyricsSource.LRCLIB -> LrcLib.lyrics(title, artist, durationMs, album)
             LyricsSource.KUGOU -> KuGou.lyrics(title, artist, durationMs, album)
             LyricsSource.MEGALOBIZ -> Megalobiz.lyrics(title, artist)
             LyricsSource.GENIUS -> Genius.lyrics(title, artist)

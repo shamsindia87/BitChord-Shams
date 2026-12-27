@@ -65,6 +65,11 @@ enum class LyricsSource(
         detail = "Syllable by syllable, on community mirrors",
         wordSynced = true,
     ),
+    AMLL(
+        label = "AMLL TTML DB",
+        detail = "Community-contributed word timings, openly licensed",
+        wordSynced = true,
+    ),
     SIMP_MUSIC(
         label = "SimpMusic",
         detail = "Matched on the video, so never the wrong edit",

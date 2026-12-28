@@ -194,6 +194,10 @@ interface PlayerHost {
      */
     @Composable
     fun LyricsShareSheet(hazeState: HazeState, request: LyricsShareRequest, onDismiss: () -> Unit) = Unit
+
+    /** Editor for the listener's own lyrics/translation for one song. */
+    @Composable
+    fun CustomLyricsDialog(trackId: String, lines: List<LyricLine>, onDismiss: () -> Unit) = Unit
 }
 
 private val NoCast = MutableStateFlow(CastUi())

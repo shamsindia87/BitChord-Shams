@@ -2054,6 +2054,8 @@ fun NowPlayingScreen(
         }
         if (showLyricsProviders) {
             LyricsProviderSheet(
+                trackId = song.videoId,
+                lines = lyrics.orEmpty(),
                 hazeState = playerHaze,
                 currentSource = lyricsSource,
                 states = lyricsProviderStates,

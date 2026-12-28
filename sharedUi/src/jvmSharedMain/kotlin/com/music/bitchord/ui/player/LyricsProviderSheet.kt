@@ -37,6 +37,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.music.bitchord.sharedui.resources.*
+import com.music.bitchord.data.lyrics.LyricLine
 import com.music.bitchord.data.lyrics.LyricsSource
 import com.music.bitchord.ui.LyricsProviderState
 import com.music.bitchord.ui.haptics.Haptic
@@ -53,6 +54,8 @@ import dev.chrisbanes.haze.HazeState
  */
 @Composable
 internal fun LyricsProviderSheet(
+    trackId: String = "",
+    lines: List<LyricLine> = emptyList(),
     hazeState: HazeState,
     currentSource: LyricsSource?,
     states: Map<LyricsSource, LyricsProviderState>,
@@ -63,6 +66,7 @@ internal fun LyricsProviderSheet(
     val savedOrder by PlayerSettings.lyricsSourceOrder.collectAsStateWithLifecycle()
     val sources = remember(savedOrder) { LyricsSource.ordered(savedOrder) }
     var requestedSource by remember { mutableStateOf<LyricsSource?>(null) }
+    var showCustomLyrics by remember { mutableStateOf(false) }
     LaunchedEffect(currentSource, requestedSource) {
         if (requestedSource != null && currentSource == requestedSource) onDismiss()
     }
@@ -77,6 +81,23 @@ internal fun LyricsProviderSheet(
             modifier = Modifier.fillMaxWidth(),
             verticalArrangement = Arrangement.spacedBy(6.dp),
         ) {
+            if (trackId.isNotBlank()) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(ROW_SHAPE)
+                        .background(Color.White.copy(alpha = 0.05f))
+                        .clickable { showCustomLyrics = true }
+                        .padding(horizontal = 14.dp, vertical = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        text = stringResource(Res.string.custom_lyrics),
+                        style = MaterialTheme.typography.bodyLarge,
+                        color = Color.White,
+                    )
+                }
+            }
             sources.forEach { source ->
                 LyricsProviderRow(
                     source = source,
@@ -91,6 +112,13 @@ internal fun LyricsProviderSheet(
                 )
             }
         }
+    }
+    if (showCustomLyrics) {
+        PlayerPlatform.host.CustomLyricsDialog(
+            trackId = trackId,
+            lines = lines,
+            onDismiss = { showCustomLyrics = false },
+        )
     }
 }
 

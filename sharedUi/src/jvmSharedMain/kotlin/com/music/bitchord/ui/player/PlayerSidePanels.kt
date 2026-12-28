@@ -121,6 +121,8 @@ fun LyricsSidePanel(
         }
         if (showLyricsProviders) {
             LyricsProviderSheet(
+                trackId = song.videoId,
+                lines = lyrics.orEmpty(),
                 hazeState = haze,
                 currentSource = lyricsSource,
                 states = lyricsProviderStates,

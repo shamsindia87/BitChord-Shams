@@ -231,8 +231,12 @@ private class StylePainter(
 
     // ── helpers ──────────────────────────────────────────────────────────
     private fun weighted(family: String, weight: Int): Typeface =
-        if (Build.VERSION.SDK_INT >= 28) Typeface.create(family, weight, false)
-        else Typeface.create(family, Typeface.BOLD)
+        // API 28 weighted overload is create(Typeface?, weight, italic) —
+        // there is no create(String, weight, italic), so resolve the family
+        // name to a Typeface first.
+        if (Build.VERSION.SDK_INT >= 28) {
+            Typeface.create(Typeface.create(family, Typeface.NORMAL), weight, false)
+        } else Typeface.create(family, Typeface.BOLD)
 
     private fun typeface(): Typeface = when (options.font) {
         ShareFont.SERIF -> Typeface.create(Typeface.SERIF, Typeface.BOLD)

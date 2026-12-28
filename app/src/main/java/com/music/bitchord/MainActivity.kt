@@ -610,7 +610,7 @@ private fun BitChordApp(
     // rather than inside the bar because the page's scroll is what drives it,
     // and the page is a sibling of the bar rather than a child.
     val navBarScroll = rememberFloatingTabBarScrollConnection()
-    var selectedTab by rememberSaveable { mutableIntStateOf(0) }
+    var selectedTab by rememberSaveable { mutableIntStateOf(TAB_SEARCH) } // slim-lyrics: Search is the home tab
     // Explore loads the first time it's shown, not at launch beside Home.
     LaunchedEffect(selectedTab) {
         if (selectedTab == TAB_EXPLORE) viewModel.onExploreShown()
@@ -1444,14 +1444,9 @@ private fun BitChordApp(
     val queueLabel = stringResource(R.string.queue)
     val sharedLinkLabel = stringResource(R.string.shared_link)
     val openedFileLabel = stringResource(R.string.opened_file)
-    val tabs = remember(homeLabel, exploreLabel, radioLabel, libraryLabel, searchLabel) {
-        listOf(
-            BottomTab(homeLabel, BitChordIcons.Home),
-            BottomTab(exploreLabel, BitChordIcons.TabExplore),
-            BottomTab(radioLabel, BitChordIcons.TabRadio),
-            BottomTab(libraryLabel, BitChordIcons.TabLibrary),
-            BottomTab(searchLabel, BitChordIcons.TabSearch),
-        )
+    val tabs = remember(searchLabel) {
+        // slim-lyrics: Home/Explore/Radio/Library tabs hidden; Search only.
+        listOf(BottomTab(searchLabel, BitChordIcons.TabSearch))
     }
 
     val scope = rememberCoroutineScope()
@@ -3024,7 +3019,7 @@ private fun BitChordApp(
                     }
                     PlaybackSourceType.HOME -> {
                         viewModel.closeMoodGenre()
-                        selectedTab = TAB_HOME
+                        selectedTab = TAB_SEARCH
                     }
                     PlaybackSourceType.SEARCH -> {
                         viewModel.closeMoodGenre()
@@ -3038,7 +3033,7 @@ private fun BitChordApp(
                         replayLandingPage = ReplayStoryPage.INTRO
                         navigator.push(AppRoute.Replay)
                     }
-                    PlaybackSourceType.EXPLORE -> selectedTab = TAB_EXPLORE
+                    PlaybackSourceType.EXPLORE -> selectedTab = TAB_SEARCH
                     PlaybackSourceType.SHARED_LINK -> {
                         val id = sourceId ?: return@openSource
                         context.startActivity(
@@ -3082,7 +3077,7 @@ private fun BitChordApp(
     val canGoBack = navigator.entries.isNotEmpty() || detailStack.isNotEmpty() ||
         selectedMoodGenre != null || selectedTab != TAB_HOME
     val goBack: () -> Unit = {
-        if (!navigator.pop() && !viewModel.closeMoodGenre()) selectedTab = TAB_HOME
+        if (!navigator.pop() && !viewModel.closeMoodGenre()) selectedTab = TAB_SEARCH
     }
 
     Box(
@@ -4470,20 +4465,13 @@ private fun BitChordApp(
                                 // [TopBarDownloadButton], which decides that for
                                 // itself rather than being told. Not on the page it
                                 // opens, where it would only lead back to itself.
-                                if (route != AppRoute.Downloads) {
-                                    TopBarDownloadButton(onClick = { navigator.push(AppRoute.Downloads) })
-                                }
+                                // slim-lyrics: Downloads entry hidden.
                                 // Not on a release page, whose pill already carries
                                 // three of its own controls — Apple Music leaves the
                                 // profile off its album pages too.
                                 if (!isReleaseDetail) TopBarAccountButton(
                                     account = account,
-                                    onClick = {
-                                        if (signedIn) {
-                                            viewModel.loadChannels()
-                                            showAccountSelector = true
-                                        } else navigator.push(AppRoute.Settings)
-                                    },
+                                    onClick = { navigator.push(AppRoute.Settings) },
                                     onSwipeProfile = { forward -> viewModel.stepProfile(forward) },
                                 )
                             }
@@ -4511,14 +4499,11 @@ private fun BitChordApp(
                     // One tab handler, whichever bar is drawing it.
                     // A tab is a fresh start: everything pushed over the old one —
                     // routes and release pages alike — goes with it.
-                    val onTabSelected: (Int) -> Unit = { index ->
+                    val onTabSelected: (Int) -> Unit = { _ ->
                         navigator.clear()
                         viewModel.closeMoodGenre()
-                        selectedTab = index
-
-                        // Every search tab tap resets the field, focuses it, and opens
-                        // the keyboard through SearchScreen's focus request.
-                        if (index == TAB_SEARCH) {
+                        selectedTab = TAB_SEARCH
+                        run {
                             viewModel.onQueryChange("")
                             searchFocusRequested = true
                         }
@@ -4554,7 +4539,7 @@ private fun BitChordApp(
                         // and the pair folds together on scroll. See [GlassNavBar].
                         GlassNavBar(
                             tabs = tabs,
-                            selectedIndex = selectedTab,
+                            selectedIndex = 0,
                             onTabSelected = onTabSelected,
                             scrollConnection = navBarScroll,
                             song = player.song,
@@ -4622,7 +4607,7 @@ private fun BitChordApp(
                         }
                         FloatingBottomBar(
                             tabs = tabs,
-                            selectedIndex = selectedTab,
+                            selectedIndex = 0,
                             hazeState = hazeState,
                             onTabSelected = onTabSelected,
                             onActiveTabTap = onActiveTabTap,
@@ -5963,7 +5948,7 @@ private fun BitChordApp(
                                     webSession = null
                                     if (mode == WebSessionMode.SIGN_IN) {
                                         navigator.clear()
-                                        selectedTab = TAB_LIBRARY
+                                        selectedTab = TAB_SEARCH
                                     }
                                 } else {
                                     captureFailed = true

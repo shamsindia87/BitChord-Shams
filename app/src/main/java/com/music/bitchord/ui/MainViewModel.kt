@@ -219,7 +219,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     val results: StateFlow<UiState<List<SearchResult>>?> = _results.asStateFlow()
 
     /** The mixed YouTube Music result page is the fast, useful default. */
-    private val _filter = MutableStateFlow(SearchFilter.ALL)
+    private val _filter = MutableStateFlow(SearchFilter.SONGS) // slim-lyrics
     val filter: StateFlow<SearchFilter> = _filter.asStateFlow()
 
     private val _searchLoadingMore = MutableStateFlow(false)
@@ -1646,14 +1646,12 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         startSearchPipeline()
         startSuggestPipeline()
         startTypeaheadMediaPipeline()
-        loadHome()
+        // slim-lyrics: no Home feed load at launch.
         // Explore waits for its tab (see [onExploreShown]): its category list
         // and the dozen-odd artwork browses after it went out at launch with
         // Home's own requests, to the same host, for a page not yet opened.
         if (_signedIn.value) {
-            loadLibrary()
             loadAccount()
-            loadPlaylists()
         }
         // Resume or roll back an account switch that died mid-flight.
         recoverPendingAccountTransition()

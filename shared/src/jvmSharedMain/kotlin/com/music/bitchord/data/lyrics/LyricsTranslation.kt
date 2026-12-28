@@ -15,6 +15,7 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -26,9 +27,17 @@ import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.buildJsonArray
+import kotlinx.serialization.json.put
+import kotlinx.serialization.json.putJsonObject
+import kotlinx.serialization.json.putJsonArray
+import kotlinx.serialization.json.jsonObject
 import okhttp3.Call
 import okhttp3.Callback
 import okhttp3.FormBody
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.RequestBody.Companion.toRequestBody
 import okhttp3.Request
 import okhttp3.Response
 import java.io.IOException
@@ -66,6 +75,52 @@ object LyricsTranslation {
     }
 
     private const val ENDPOINT = "https://translate.googleapis.com/translate_a/single"
+
+    // Optional Gemini translation (user's own API key, set in Settings).
+    // Blank key = the Google web endpoint below, exactly as before.
+    // Active free-tier Flash models (checked against Google's model docs
+    // 2026-12-28; the 2.5 Flash line is deprecated/routed, so it is not used).
+    const val GEMINI_MODEL_FLASH_LITE = "gemini-3.5-flash-lite"
+    const val GEMINI_MODEL_FLASH = "gemini-3.8-flash"
+    const val GEMINI_MODEL_FLASH_36 = "gemini-3.6-flash"
+    const val GEMINI_MODEL_FLASH_LITE_31 = "gemini-3.1-flash-lite"
+
+    /** Fallback order after the listener's chosen model. */
+    val GEMINI_MODEL_CHAIN: List<String> = listOf(
+        GEMINI_MODEL_FLASH_LITE,
+        GEMINI_MODEL_FLASH,
+        GEMINI_MODEL_FLASH_36,
+        GEMINI_MODEL_FLASH_LITE_31,
+    )
+
+    /** Chosen model first, then the rest of the active free chain. */
+    internal fun geminiModelChain(selected: String): List<String> {
+        val first = selected.trim().takeIf { it in GEMINI_MODEL_CHAIN }
+            ?: GEMINI_MODEL_FLASH_LITE
+        return listOf(first) + GEMINI_MODEL_CHAIN.filter { it != first }
+    }
+
+    /**
+     * Cache namespace for a Gemini answer. Deliberately not per-model: a
+     * translation produced by a fallback model must hit the cache next time
+     * instead of spending another API call.
+     */
+    internal fun geminiCacheTarget(target: String): String = "$target|gemini"
+    private const val GEMINI_ENDPOINT =
+        "https://generativelanguage.googleapis.com/v1beta/models/%s:generateContent"
+
+    enum class Provider { GOOGLE, GEMINI, CUSTOM }
+
+    /** Which translator the listener picked in Settings. */
+    @Volatile
+    var provider: Provider = Provider.GOOGLE
+
+    /** The listener's own Gemini API key; never logged, never bundled. */
+    @Volatile
+    var geminiApiKey: String = ""
+
+    @Volatile
+    var geminiModel: String = GEMINI_MODEL_FLASH_LITE
     private const val INPUT_TOOLS_ENDPOINT = "https://inputtools.google.com/request"
     // Version 3 invalidates answers cached before the Latin-script retry existed;
     // otherwise a song that once came back untranslated would never take the
@@ -112,6 +167,14 @@ object LyricsTranslation {
             .build()
     }
 
+    // A whole song in one Gemini request takes longer than a Google batch.
+    private val geminiClient by lazy {
+        Http.client.newBuilder()
+            .callTimeout(45, TimeUnit.SECONDS)
+            .connectTimeout(5, TimeUnit.SECONDS)
+            .build()
+    }
+
     @Serializable
     private data class CachedTranslation(
         val version: Int = CACHE_VERSION,
@@ -132,7 +195,7 @@ object LyricsTranslation {
         val payload: String,
     )
 
-    private data class BatchAnswer(
+    internal data class BatchAnswer(
         val translations: List<String>,
         val sourceLanguage: String,
         val sourceWeight: Int,
@@ -153,6 +216,62 @@ object LyricsTranslation {
 
         val slots = flatten(lines)
         if (slots.isEmpty()) return Result.Unavailable
+
+        // Gemini first when the listener supplied a key. Its cache key is
+        // namespaced by provider (not model), so a Google answer cached
+        // earlier is never served as a Gemini one (or the reverse), while a
+        // fallback model's answer still hits the cache. Only when every
+        // model in the chain fails does this fall through to Google.
+        // The listener's own translation, when they picked Custom and saved
+        // one for this song. No custom text saved: fall through to Google
+        // rather than showing nothing.
+        if (provider == Provider.CUSTOM) {
+            val custom = CustomLyrics.get(trackId)?.translation.orEmpty()
+            CustomLyrics.mapTranslation(lines, custom)?.let { mapped ->
+                return Result.Translated(mapped, sourceLanguage = "custom", fromCache = true)
+            }
+        }
+
+        val apiKey = geminiApiKey.trim()
+        if (provider == Provider.GEMINI && apiKey.isNotEmpty()) {
+            val chain = geminiModelChain(geminiModel)
+            val geminiKey = cacheKey(trackId, geminiCacheTarget(target), slots)
+            cachedResult(lines, slots, target, geminiKey)?.let { return it }
+            // Answers cached by the earlier per-model key still count; the
+            // first hit is re-stored under the shared key below via memory.
+            for (legacyModel in chain) {
+                val legacyKey = cacheKey(trackId, "$target|gemini:$legacyModel", slots)
+                val legacy = memory.get(legacyKey) ?: readCache(legacyKey)
+                if (legacy != null && legacy.version == CACHE_VERSION &&
+                    legacy.texts.size == slots.size
+                ) {
+                    memory.put(geminiKey, legacy)
+                    writeCache(geminiKey, legacy)
+                    cachedResult(lines, slots, target, geminiKey)?.let { return it }
+                    break
+                }
+            }
+            val answer = requestGeminiChain(apiKey, chain, slots, target)
+            if (answer != null) {
+                val entry = CachedTranslation(
+                    sourceLanguage = answer.sourceLanguage,
+                    targetLanguage = target,
+                    texts = answer.translations,
+                )
+                memory.put(geminiKey, entry)
+                writeCache(geminiKey, entry)
+                return if (sameLanguage(answer.sourceLanguage, target)) {
+                    Result.SameLanguage(answer.sourceLanguage)
+                } else {
+                    Result.Translated(
+                        lines = rebuild(lines, slots, answer.translations),
+                        sourceLanguage = answer.sourceLanguage,
+                        fromCache = false,
+                    )
+                }
+            }
+        }
+
         val cacheKey = cacheKey(trackId, target, slots)
         val cached = memory.get(cacheKey) ?: readCache(cacheKey)?.also {
             memory.put(cacheKey, it)
@@ -292,6 +411,199 @@ object LyricsTranslation {
             fromCache = false,
         )
     }
+
+    private suspend fun cachedResult(
+        lines: List<LyricLine>,
+        slots: List<TextSlot>,
+        target: String,
+        key: String,
+    ): Result? {
+        val cached = memory.get(key) ?: readCache(key)?.also { memory.put(key, it) }
+            ?: return null
+        if (cached.version != CACHE_VERSION || cached.texts.size != slots.size) return null
+        return if (sameLanguage(cached.sourceLanguage, target)) {
+            Result.SameLanguage(cached.sourceLanguage)
+        } else {
+            Result.Translated(rebuild(lines, slots, cached.texts), cached.sourceLanguage, true)
+        }
+    }
+
+    /**
+     * Whole song in one request as a JSON array, so the model sees the full
+     * context and can translate sense rather than word-for-word. The reply
+     * must carry exactly one string per slot sent — anything else (count
+     * mismatch, blank line, malformed JSON) is unusable and the next model
+     * is tried; only when the whole chain fails does the caller fall back
+     * to the Google endpoint. Timestamps are never sent; [rebuild]
+     * reattaches them by position, as with Google, so timing is preserved.
+     */
+    internal sealed interface GeminiAttempt {
+        data class Success(val answer: BatchAnswer) : GeminiAttempt
+        /** HTTP 429: this model's free quota is exhausted; try the next. */
+        data object RateLimited : GeminiAttempt
+        /** Network error, timeout, 408 or 5xx: worth one retry. */
+        data object Transient : GeminiAttempt
+        /** Bad/unusable answer or model unavailable (404): next model. */
+        data object Unusable : GeminiAttempt
+        /** 401/403 etc.: the key itself is the problem; stop the chain. */
+        data object Fatal : GeminiAttempt
+    }
+
+    private class HttpStatusException(val code: Int) :
+        IOException("Translation HTTP $code")
+
+    internal fun geminiAttemptForStatus(code: Int): GeminiAttempt = when {
+        code == 429 -> GeminiAttempt.RateLimited
+        code == 408 || code >= 500 -> GeminiAttempt.Transient
+        code == 404 -> GeminiAttempt.Unusable
+        else -> GeminiAttempt.Fatal
+    }
+
+    /**
+     * Walks the model chain: 429 moves to the next free model, a transient
+     * failure retries the same model once after ~1.5s, an unusable answer
+     * (including line-count mismatch, so timestamps can never shift) moves
+     * on, and a fatal key error stops. Null only when every model failed —
+     * the caller then falls back to Google Translate.
+     */
+    internal suspend fun runGeminiChain(
+        models: List<String>,
+        attempt: suspend (String) -> GeminiAttempt,
+        pause: suspend () -> Unit = { delay(GEMINI_RETRY_DELAY_MS) },
+    ): BatchAnswer? {
+        for ((index, model) in models.withIndex()) {
+            var result = attempt(model)
+            if (result == GeminiAttempt.Transient) {
+                pause()
+                result = attempt(model)
+            }
+            when (result) {
+                is GeminiAttempt.Success -> return result.answer
+                GeminiAttempt.Fatal -> return null
+                GeminiAttempt.RateLimited, GeminiAttempt.Transient,
+                GeminiAttempt.Unusable -> {
+                    if (index < models.lastIndex) pause()
+                }
+            }
+        }
+        return null
+    }
+
+    private suspend fun requestGeminiChain(
+        apiKey: String,
+        models: List<String>,
+        slots: List<TextSlot>,
+        target: String,
+    ): BatchAnswer? = runGeminiChain(models, attempt = { model ->
+        requestGeminiOnce(apiKey, model, slots, target)
+    })
+
+    private suspend fun requestGeminiOnce(
+        apiKey: String,
+        model: String,
+        slots: List<TextSlot>,
+        target: String,
+    ): GeminiAttempt {
+        val request = Request.Builder()
+            .url(GEMINI_ENDPOINT.format(model))
+            .header("x-goog-api-key", apiKey)
+            .header("Content-Type", "application/json")
+            .post(geminiRequestBody(slots.map { it.text }, target).toRequestBody(JSON_MEDIA))
+            .build()
+        val response = try {
+            geminiClient.newCall(request).awaitBody()
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (status: HttpStatusException) {
+            return geminiAttemptForStatus(status.code)
+        } catch (_: IOException) {
+            return GeminiAttempt.Transient
+        }
+        val answer = parseGeminiResponse(response, slots.size)
+        return if (answer != null) {
+            GeminiAttempt.Success(answer)
+        } else {
+            GeminiAttempt.Unusable
+        }
+    }
+
+    internal fun geminiRequestBody(texts: List<String>, target: String): String =
+        buildJsonObject {
+            putJsonObject("systemInstruction") {
+                putJsonArray("parts") {
+                    add(buildJsonObject {
+                        put(
+                            "text",
+                            "You translate song lyrics. The user message is a JSON array of lyric " +
+                                "lines. Translate every line into the language with BCP-47 tag " +
+                                "\"$target\", preserving the meaning, imagery and emotional sense " +
+                                "of each line rather than translating word for word. Use the whole " +
+                                "song as context. Return a JSON object with \"sourceLanguage\" " +
+                                "(BCP-47 tag of the original lyrics) and \"lines\": a JSON array " +
+                                "of strings with EXACTLY the same number of entries as the input " +
+                                "array, in the same order, one translation per input line. Never " +
+                                "merge, split, drop or add lines. If a line is already in the " +
+                                "target language, repeat it unchanged.",
+                        )
+                    })
+                }
+            }
+            putJsonArray("contents") {
+                add(buildJsonObject {
+                    put("role", "user")
+                    putJsonArray("parts") {
+                        add(buildJsonObject { put("text", json.encodeToString(texts)) })
+                    }
+                })
+            }
+            putJsonObject("generationConfig") {
+                put("responseMimeType", "application/json")
+                put("temperature", 0.3)
+                putJsonObject("responseSchema") {
+                    put("type", "OBJECT")
+                    putJsonObject("properties") {
+                        putJsonObject("sourceLanguage") { put("type", "STRING") }
+                        putJsonObject("lines") {
+                            put("type", "ARRAY")
+                            putJsonObject("items") { put("type", "STRING") }
+                        }
+                    }
+                    putJsonArray("required") {
+                        add(kotlinx.serialization.json.JsonPrimitive("sourceLanguage"))
+                        add(kotlinx.serialization.json.JsonPrimitive("lines"))
+                    }
+                }
+            }
+        }.toString()
+
+    /**
+     * Parses a generateContent reply. Null on any shape/count problem, so a
+     * bad answer can never be shown against the wrong timestamps.
+     */
+    internal fun parseGeminiResponse(body: String, expectedLines: Int): BatchAnswer? =
+        runCatching {
+            val root = json.parseToJsonElement(body).jsonObject
+            val text = root["candidates"]?.jsonArray?.firstOrNull()?.jsonObject
+                ?.get("content")?.jsonObject
+                ?.get("parts")?.jsonArray
+                ?.joinToString("") {
+                    it.jsonObject["text"]?.jsonPrimitive?.contentOrNull.orEmpty()
+                }
+                ?.takeIf { it.isNotBlank() } ?: return@runCatching null
+            val answer = json.parseToJsonElement(text).jsonObject
+            val source = answer["sourceLanguage"]?.jsonPrimitive?.contentOrNull
+                ?.takeIf { it.isNotBlank() } ?: return@runCatching null
+            val lines = answer["lines"]?.jsonArray?.map {
+                it.jsonPrimitive.contentOrNull?.trim().orEmpty()
+            } ?: return@runCatching null
+            if (lines.size != expectedLines || lines.any { it.isBlank() }) {
+                return@runCatching null
+            }
+            BatchAnswer(lines, source, lines.sumOf { it.length })
+        }.getOrNull()
+
+    private val JSON_MEDIA = "application/json; charset=utf-8".toMediaType()
+    private const val GEMINI_RETRY_DELAY_MS = 1_500L
 
     private fun flatten(lines: List<LyricLine>): List<TextSlot> = buildList {
         lines.forEachIndexed { index, line ->
@@ -507,7 +819,7 @@ object LyricsTranslation {
                     val body = if (it.isSuccessful) it.body?.string() else null
                     if (!continuation.isActive) return
                     if (body != null) continuation.resume(body)
-                    else continuation.resumeWithException(IOException("Translation HTTP ${it.code}"))
+                    else continuation.resumeWithException(HttpStatusException(it.code))
                 }
             }
         })

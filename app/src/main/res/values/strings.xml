@@ -862,6 +862,22 @@
     <string name="lyrics_share_apple_canvas" translatable="false">Apple</string>
     <string name="lyrics_share_spotify_canvas" translatable="false">Spotify</string>
     <string name="lyrics_share_show_logo">Show BitChord logo</string>
+    <string name="lyrics_share_style_classic">Classic</string>
+    <string name="lyrics_share_style_landscape">Landscape</string>
+    <string name="lyrics_share_style_kinetic">Kinetic</string>
+    <string name="lyrics_share_style_mv_window">MV window</string>
+    <string name="lyrics_share_style_full_card">Full card</string>
+    <string name="lyrics_share_font_default">Default font</string>
+    <string name="lyrics_share_font_handwritten">Handwritten</string>
+    <string name="lyrics_share_upload_video">Upload video</string>
+    <string name="lyrics_share_change_video">Change video</string>
+    <string name="lyrics_share_background_image">Background image</string>
+    <string name="lyrics_share_custom_name">Your name on the card</string>
+    <string name="lyrics_share_quality_standard">Standard</string>
+    <string name="lyrics_share_quality_high">High</string>
+    <string name="lyrics_share_quality_max">Max</string>
+    <string name="about">About</string>
+    <string name="modified_by_shams" translatable="false">Modified by Shams</string>
     <string name="lyrics_share_pages">%1$d cards — the video shows each in turn</string>
     <string name="listening_shape">Your listening pattern</string>
     <string name="member_since">Member since</string>

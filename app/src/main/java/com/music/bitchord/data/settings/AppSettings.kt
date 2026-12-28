@@ -20,6 +20,7 @@ import com.music.bitchord.data.proxy.ProxyConfig
 import com.music.bitchord.data.proxy.ProxyProtocol
 import com.music.bitchord.data.proxy.ProxyRouter
 import com.music.bitchord.data.lyrics.LyricsSource
+import com.music.bitchord.data.lyrics.LyricsTranslation
 import com.music.bitchord.data.sources.SourceKind
 import com.music.bitchord.playback.AutoMixVisualFeed
 import com.music.bitchord.playback.EqLayout
@@ -697,6 +698,24 @@ object AppSettings {
     val translationLanguage = MutableStateFlow("")
 
     /**
+     * The listener's own Gemini API key for lyrics translation. Empty — the
+     * default — keeps the built-in Google translate endpoint; a key switches
+     * translation to Gemini (with Google as automatic fallback). The key is
+     * a credential, so it lives in the encrypted store like the scrobbler
+     * keys, and is mirrored into [LyricsTranslation] for the shared module.
+     */
+    /** Google / Gemini / the listener's own custom translation. */
+    val translationProvider = MutableStateFlow(LyricsTranslation.Provider.GOOGLE)
+
+    /** Bumped when custom lyrics/translation are saved, to reload the sheet. */
+    val customLyricsVersion = MutableStateFlow(0)
+
+    val geminiApiKey = MutableStateFlow("")
+
+    /** Gemini model for lyrics translation; see [LyricsTranslation]. */
+    val geminiModel = MutableStateFlow(LyricsTranslation.GEMINI_MODEL_FLASH_LITE)
+
+    /**
      * Plays a looping video behind the cover art on the player when one is
      * published for the track — Spotify's Canvas, Apple's motion artwork.
      *
@@ -1367,6 +1386,24 @@ object AppSettings {
         lyricsOffsetMs.value = prefs.getInt(KEY_LYRICS_OFFSET_MS, 0)
             .coerceIn(MIN_LYRICS_OFFSET_MS, MAX_LYRICS_OFFSET_MS)
         translationLanguage.value = prefs.getString(KEY_TRANSLATION_LANGUAGE, "").orEmpty()
+        geminiApiKey.value = secret(KEY_GEMINI_API_KEY)
+        geminiModel.value = when (prefs.getString(KEY_GEMINI_MODEL, null)) {
+            // Migrate the deprecated 2.5 names saved by earlier builds.
+            LyricsTranslation.GEMINI_MODEL_FLASH, "gemini-2.5-flash" ->
+                LyricsTranslation.GEMINI_MODEL_FLASH
+            else -> LyricsTranslation.GEMINI_MODEL_FLASH_LITE
+        }
+        translationProvider.value = prefs.getString(KEY_TRANSLATION_PROVIDER, null)
+            ?.let { saved -> LyricsTranslation.Provider.entries.firstOrNull { it.name == saved } }
+            // A key saved before the selector existed meant "use Gemini".
+            ?: if (geminiApiKey.value.isNotBlank()) {
+                LyricsTranslation.Provider.GEMINI
+            } else {
+                LyricsTranslation.Provider.GOOGLE
+            }
+        LyricsTranslation.provider = translationProvider.value
+        LyricsTranslation.geminiApiKey = geminiApiKey.value
+        LyricsTranslation.geminiModel = geminiModel.value
         if (highPerformanceMode.value) {
             reduceAnimation.value = false
             reduceDynamicBlur.value = false
@@ -2057,6 +2094,31 @@ object AppSettings {
     fun setTranslationLanguage(value: String) {
         translationLanguage.value = value
         prefs.edit().putString(KEY_TRANSLATION_LANGUAGE, value).apply()
+    }
+
+    fun setTranslationProvider(value: LyricsTranslation.Provider) {
+        translationProvider.value = value
+        prefs.edit().putString(KEY_TRANSLATION_PROVIDER, value.name).apply()
+        LyricsTranslation.provider = value
+    }
+
+    /** Blank restores the built-in Google translate endpoint. */
+    fun setGeminiApiKey(value: String) {
+        val trimmed = value.trim()
+        geminiApiKey.value = trimmed
+        putSecret(KEY_GEMINI_API_KEY, trimmed)
+        LyricsTranslation.geminiApiKey = trimmed
+    }
+
+    fun setGeminiModel(value: String) {
+        val model = if (value == LyricsTranslation.GEMINI_MODEL_FLASH) {
+            LyricsTranslation.GEMINI_MODEL_FLASH
+        } else {
+            LyricsTranslation.GEMINI_MODEL_FLASH_LITE
+        }
+        geminiModel.value = model
+        prefs.edit().putString(KEY_GEMINI_MODEL, model).apply()
+        LyricsTranslation.geminiModel = model
     }
 
     fun setSyncedLyrics(value: Boolean) {
@@ -2929,6 +2991,9 @@ object AppSettings {
     private const val KEY_LYRICS_BLUR = "lyrics_blur"
     private const val KEY_LYRICS_OFFSET_MS = "lyrics_offset_ms"
     private const val KEY_TRANSLATION_LANGUAGE = "translation_language"
+    private const val KEY_TRANSLATION_PROVIDER = "translation_provider"
+    private const val KEY_GEMINI_API_KEY = "gemini_api_key"
+    private const val KEY_GEMINI_MODEL = "gemini_model"
     private const val KEY_ANIMATED_CANVAS = "animated_canvas"
     private const val KEY_DISABLE_ARTIST_VIDEO = "disable_artist_video"
     private const val KEY_CANVAS_OVER_CELLULAR = "canvas_over_cellular"

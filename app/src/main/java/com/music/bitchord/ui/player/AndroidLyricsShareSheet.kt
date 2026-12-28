@@ -75,6 +75,13 @@ import androidx.compose.ui.platform.LocalConfiguration
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import android.net.Uri
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.OutlinedTextField
 
 /**
  * The picked lines, drawn, with the two things you can do to the picture.
@@ -123,11 +130,34 @@ internal fun AndroidLyricsShareSheet(
         clips = clips + runCatching { CanvasRepository.shareClipsFor(request.song) }.getOrDefault(emptyMap())
     }
     var background by remember(request) { mutableStateOf(ShareBackground.GRADIENT) }
+    var style by remember(request) { mutableStateOf(ShareStyle.CLASSIC) }
+    var pattern by remember(request) { mutableStateOf(SharePattern.TOPO_BLUE) }
+    var shareFont by remember(request) { mutableStateOf(ShareFont.DEFAULT) }
+    var colours by remember(request) { mutableStateOf(ShareColours.CREAM_RED) }
+    var aspect by remember(request) { mutableStateOf(ShareAspect.PORTRAIT) }
+    var tier by remember(request) { mutableStateOf(1080) }
+    var fps by remember(request) { mutableStateOf(30) }
+    var quality by remember(request) { mutableStateOf(1) }
+    var uploadedVideo by remember(request) { mutableStateOf<Uri?>(null) }
+    var backgroundImage by remember(request) { mutableStateOf<Uri?>(null) }
+    val savedName by AppSettings.lyricsShareName.collectAsStateWithLifecycle()
+    var customName by remember(request) { mutableStateOf(savedName) }
+    val videoPicker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
+        if (uri != null) uploadedVideo = uri
+    }
+    val imagePicker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
+        if (uri != null) { backgroundImage = uri; pattern = SharePattern.OWN_IMAGE }
+    }
+    val styleOptions = ShareStyleOptions(
+        style = style, pattern = pattern, font = shareFont, colours = colours,
+        aspect = aspect, customName = customName, showLogo = showLogo,
+        uploadedVideo = uploadedVideo, backgroundImage = backgroundImage,
+    )
     // Video — the song, the words sweeping with it, on the gradient or a
     // Canvas — or Image: the still card, every line lit white. Image has no
     // background choice; the clip only exists in motion.
     var asVideo by remember(request) { mutableStateOf(true) }
-    val clip = background.source?.takeIf { asVideo }?.let(clips::get)?.let { found ->
+    val clip = background.source?.takeIf { asVideo && style == ShareStyle.CLASSIC }?.let(clips::get)?.let { found ->
         // A story is 9:16: the 3:4 rendition crops to it with less thrown away.
         if (story) found.copy(url = found.portraitUrl ?: found.url) else found
     }
@@ -144,14 +174,21 @@ internal fun AndroidLyricsShareSheet(
     // The card laid out once and drawable at any moment of the song: the
     // preview runs it on the song's own clock, so what is shared is what was
     // seen. [image] is the still card, for the frame's shape and for a PNG.
-    var painter by remember(request) { mutableStateOf<LyricsCardPainter?>(null) }
-    LaunchedEffect(request, story, showLogo, background, asVideo) {
+    var painter by remember(request) { mutableStateOf<SharePainter?>(null) }
+    LaunchedEffect(request, story, showLogo, background, asVideo, styleOptions) {
         image = null
         painter = null
         failed = false
         saved = false
         runCatching {
-            val paint = lyricsCardPainter(context, request, story, showLogo, transparent = clip != null)
+            val paint: SharePainter = if (style == ShareStyle.CLASSIC) {
+                lyricsCardPainter(
+                    context, request, story, showLogo, transparent = clip != null,
+                    creditName = customName.trim().ifBlank { "BitChord" },
+                )
+            } else {
+                shareStylePainter(context, request, styleOptions)
+            }
             image = withContext(Dispatchers.Default) { paint.render(null) }
             painter = paint
         }.onFailure { failed = true }
@@ -162,15 +199,25 @@ internal fun AndroidLyricsShareSheet(
     var exportProgress by remember(request) { mutableStateOf<Int?>(null) }
     var exported by remember(request) { mutableStateOf<Pair<Any, File>?>(null) }
     suspend fun videoFile(): File? {
-        val look = listOf(clip, story, showLogo)
+        val look = listOf(clip, story, showLogo, styleOptions, tier, fps, quality)
         exported?.takeIf { it.first == look && it.second.exists() }?.let { return it.second }
         exporting = true
         exportProgress = 0
         return try {
             // The export lays its own background — the clip, or the backdrop —
             // so the card it is handed is always the bare one.
-            val overlay = lyricsCardPainter(context, request, story, showLogo, transparent = true)
-            exportLyricsVideo(context, request, clip, overlay, portrait = story) { progress ->
+            val overlay: SharePainter = if (style == ShareStyle.CLASSIC) {
+                lyricsCardPainter(
+                    context, request, story, showLogo, transparent = true,
+                    creditName = customName.trim().ifBlank { "BitChord" },
+                )
+            } else {
+                shareStylePainter(context, request, styleOptions)
+            }
+            exportLyricsVideo(
+                context, request, clip, overlay, portrait = story,
+                tier = tier, fps = fps, quality = quality,
+            ) { progress ->
                 exportProgress = progress
             }?.also { exported = look to it }
         } finally {
@@ -189,7 +236,7 @@ internal fun AndroidLyricsShareSheet(
         maxHeight = (LocalConfiguration.current.screenHeightDp * DRAWER_SCREEN_SHARE).dp,
     ) {
         Column(
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier.fillMaxWidth().verticalScroll(rememberScrollState()),
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
@@ -228,6 +275,65 @@ internal fun AndroidLyricsShareSheet(
                         .filter { (_, choice) -> choice.source != null && choice.source !in clips }
                         .mapTo(HashSet()) { it.index },
                 )
+            }
+
+            // Style: the classic card (Gradient/Apple/Spotify above) plus the
+            // newer layouts. Classic keeps every control it always had.
+            ChipRow(
+                labels = listOf(
+                    stringResource(R.string.lyrics_share_style_classic),
+                    stringResource(R.string.lyrics_share_style_landscape),
+                    stringResource(R.string.lyrics_share_style_kinetic),
+                    stringResource(R.string.lyrics_share_style_mv_window),
+                    stringResource(R.string.lyrics_share_style_full_card),
+                ),
+                selected = style.ordinal,
+                onSelect = { style = ShareStyle.entries[it]; haptics.play(Haptic.Tap) },
+            )
+            if (style != ShareStyle.CLASSIC) {
+                ChipRow(
+                    labels = listOf("Topo Blue", "Topo Black", "Topo Red", "Topo Green", "Wavy",
+                        "Blurred art", "Purple", "Sunset", "Teal", "Mono", "My image"),
+                    selected = pattern.ordinal,
+                    onSelect = { pattern = SharePattern.entries[it] },
+                )
+                ChipRow(
+                    labels = listOf(
+                        stringResource(R.string.lyrics_share_font_default), "Serif", "Sans",
+                        stringResource(R.string.lyrics_share_font_handwritten),
+                    ),
+                    selected = shareFont.ordinal,
+                    onSelect = { shareFont = ShareFont.entries[it] },
+                )
+                ChipRow(
+                    labels = listOf("Cream/Red", "White/Black", "Black/Gold", "Navy", "Green", "Pink"),
+                    selected = colours.ordinal,
+                    onSelect = { colours = ShareColours.entries[it] },
+                )
+                if (style != ShareStyle.LANDSCAPE) {
+                    ChipRow(
+                        labels = listOf("9:16", "1:1"),
+                        selected = if (aspect == ShareAspect.SQUARE) 1 else 0,
+                        onSelect = { aspect = if (it == 1) ShareAspect.SQUARE else ShareAspect.PORTRAIT },
+                    )
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(12.dp), modifier = Modifier.fillMaxWidth()) {
+                    ShareAction(
+                        label = stringResource(
+                            if (uploadedVideo == null) R.string.lyrics_share_upload_video
+                            else R.string.lyrics_share_change_video,
+                        ),
+                        icon = Icons.Rounded.Image, accent = false, enabled = true,
+                        plainFill = PlainFill, modifier = Modifier.weight(1f),
+                        onClick = { videoPicker.launch("video/*") },
+                    )
+                    ShareAction(
+                        label = stringResource(R.string.lyrics_share_background_image),
+                        icon = Icons.Rounded.Image, accent = false, enabled = true,
+                        plainFill = PlainFill, modifier = Modifier.weight(1f),
+                        onClick = { imagePicker.launch("image/*") },
+                    )
+                }
             }
 
             val bitmap = image
@@ -327,6 +433,39 @@ internal fun AndroidLyricsShareSheet(
                 )
                 // The row is the toggle; the switch only shows its state.
                 IosSwitch(checked = showLogo, onCheckedChange = null)
+            }
+
+            OutlinedTextField(
+                value = customName,
+                onValueChange = {
+                    customName = it
+                    AppSettings.setLyricsShareName(it)
+                },
+                label = { Text(stringResource(R.string.lyrics_share_custom_name)) },
+                placeholder = { Text("BitChord") },
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth(),
+            )
+            if (isVideo) {
+                ChipRow(
+                    labels = listOf("720p", "1080p", "1440p"),
+                    selected = listOf(720, 1080, 1440).indexOf(tier).coerceAtLeast(0),
+                    onSelect = { tier = listOf(720, 1080, 1440)[it] },
+                )
+                ChipRow(
+                    labels = listOf("30 fps", "60 fps"),
+                    selected = if (fps == 60) 1 else 0,
+                    onSelect = { fps = if (it == 1) 60 else 30 },
+                )
+                ChipRow(
+                    labels = listOf(
+                        stringResource(R.string.lyrics_share_quality_standard),
+                        stringResource(R.string.lyrics_share_quality_high),
+                        stringResource(R.string.lyrics_share_quality_max),
+                    ),
+                    selected = quality,
+                    onSelect = { quality = it },
+                )
             }
 
             if (failed) {
@@ -487,7 +626,7 @@ private fun ExportSpinner(progress: Int? = null) {
  */
 @Composable
 private fun CardPreview(
-    painter: LyricsCardPainter?,
+    painter: SharePainter?,
     card: Bitmap,
     timeline: ShareTimeline?,
     modifier: Modifier,
@@ -536,3 +675,31 @@ private val PREVIEW_BLUR = 10.dp
 /** One fill for the sheet's plain controls: the story button, Save and the logo row. */
 private val PlainFill = Color.White.copy(alpha = 0.10f)
 private const val LYRICS_FILE_PREFIX = "bitchord-lyrics"
+
+
+/** A horizontally scrolling row of option chips, for the style controls. */
+@Composable
+private fun ChipRow(labels: List<String>, selected: Int, onSelect: (Int) -> Unit) {
+    Row(
+        modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        labels.forEachIndexed { index, label ->
+            val isSelected = index == selected
+            Box(
+                modifier = Modifier
+                    .clip(RoundedCornerShape(50))
+                    .background(if (isSelected) Color.White else Color.White.copy(alpha = 0.10f))
+                    .toggleable(value = isSelected, role = Role.RadioButton) { onSelect(index) }
+                    .padding(horizontal = 16.dp, vertical = 9.dp),
+            ) {
+                Text(
+                    text = label,
+                    style = MaterialTheme.typography.bodyMedium,
+                    fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal,
+                    color = if (isSelected) Color.Black else Color.White,
+                )
+            }
+        }
+    }
+}

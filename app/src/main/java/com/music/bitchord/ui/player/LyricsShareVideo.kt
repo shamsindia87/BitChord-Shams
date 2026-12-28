@@ -146,17 +146,21 @@ internal suspend fun exportLyricsVideo(
     request: LyricsShareRequest,
     clip: CanvasArtwork?,
     /** The card without its backdrop, drawn at any moment of the song. */
-    painter: LyricsCardPainter,
+    painter: SharePainter,
     /** A story: Apple's 3:4 rendition crops to 9:16 with less lost than its square one. */
     portrait: Boolean,
+    /** Resolution tier: 720, 1080 or 1440 (long side 1280/1920/2560). */
+    tier: Int = 1080,
+    fps: Int = 30,
+    /** Bitrate preset: 0 standard, 1 high, 2 max. */
+    quality: Int = 1,
     onProgress: ((Int) -> Unit)? = null,
 ): File? {
     val folder = File(context.cacheDir, SHARE_FOLDER).apply { mkdirs() }
     val out = File(folder, VIDEO_FILE_NAME)
     val timeline = shareTimeline(request.lines)
-    // H.264 wants even sides; the card's height is whatever its lines came to.
-    val width = painter.width and 1.inv()
-    val height = painter.height and 1.inv()
+    // Full target resolution for the frame's aspect at the chosen tier.
+    val (width, height) = exportSize(painter.width, painter.height, tier)
     val overlay = SyncedOverlay(painter, timeline, width, height)
     val lengthMs = timeline?.durationMs ?: MIN_LENGTH_MS
 
@@ -192,14 +196,14 @@ internal suspend fun exportLyricsVideo(
                     .setImageDurationMs(lengthMs)
                     .build(),
             )
-                .setFrameRate(FRAME_RATE)
+                .setFrameRate(fps)
                 .setEffects(Effects(emptyList(), listOf(fit(width, height))))
                 .build()
-            return transform(context, EditedMediaItemSequence.Builder(still).build(), audio, overlay, out, onProgress)
+            return transform(context, EditedMediaItemSequence.Builder(still).build(), audio, overlay, out, exportBitrate(tier, fps, quality), onProgress)
         }
         for (url in urls.orEmpty()) {
             val item = EditedMediaItem.Builder(MediaItem.fromUri(url))
-                .setFrameRate(FRAME_RATE)
+                .setFrameRate(fps)
                 .setRemoveAudio(true)
                 .setEffects(clipEffects(width, height))
                 .build()
@@ -211,13 +215,22 @@ internal suspend fun exportLyricsVideo(
                 val repeats = ceil(lengthMs / length.toDouble()).toInt().coerceAtLeast(1)
                 EditedMediaItemSequence.Builder(List(repeats) { item }).build()
             }
-            if (transform(context, video, audio, overlay, out, onProgress)) return true
+            if (transform(context, video, audio, overlay, out, exportBitrate(tier, fps, quality), onProgress)) return true
         }
         return false
     }
 
     if (opus != null && attempt(withAudio = true)) return out
-    return if (attempt(withAudio = false)) out else null
+    if (attempt(withAudio = false)) return out
+    // Encoder rejected the chosen settings (e.g. 1440p/60 on a weak device):
+    // step down gracefully instead of failing the save.
+    if (tier > 1080 || fps > 30 || quality > 1) {
+        return exportLyricsVideo(context, request, clip, painter, portrait, 1080, 30, 1, onProgress)
+    }
+    if (tier > 720) {
+        return exportLyricsVideo(context, request, clip, painter, portrait, 720, 30, 0, onProgress)
+    }
+    return null
 }
 
 /** Scaled and cropped to fill the card's frame. */
@@ -250,18 +263,25 @@ private fun clipEffects(width: Int, height: Int) = Effects(
  */
 @androidx.annotation.OptIn(UnstableApi::class)
 private class SyncedOverlay(
-    private val painter: LyricsCardPainter,
+    private val painter: SharePainter,
     private val timeline: ShareTimeline?,
     width: Int,
     height: Int,
 ) : BitmapOverlay() {
     private val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
+    private val source = Bitmap.createBitmap(painter.width, painter.height, Bitmap.Config.ARGB_8888)
     private var drawnAt: Long? = Long.MIN_VALUE
 
     override fun getBitmap(presentationTimeUs: Long): Bitmap {
         val at = timeline?.trackMsAt(presentationTimeUs)
         if (at != drawnAt) {
-            painter.render(at, bitmap)
+            painter.render(at, source)
+            val canvas = android.graphics.Canvas(bitmap)
+            canvas.drawBitmap(
+                source, null,
+                android.graphics.RectF(0f, 0f, bitmap.width.toFloat(), bitmap.height.toFloat()),
+                android.graphics.Paint(android.graphics.Paint.FILTER_BITMAP_FLAG),
+            )
             drawnAt = at
         }
         return bitmap
@@ -378,6 +398,7 @@ private suspend fun transform(
     audio: ShareAudio?,
     overlay: BitmapOverlay,
     out: File,
+    bitrate: Int = VIDEO_BITRATE,
     onProgress: ((Int) -> Unit)? = null,
 ): Boolean {
     val sequences = mutableListOf(video)
@@ -447,7 +468,7 @@ private suspend fun transform(
                 .setEncoderFactory(
                     DefaultEncoderFactory.Builder(context)
                         .setRequestedVideoEncoderSettings(
-                            VideoEncoderSettings.Builder().setBitrate(VIDEO_BITRATE).build(),
+                            VideoEncoderSettings.Builder().setBitrate(bitrate).build(),
                         )
                         .build(),
                 )

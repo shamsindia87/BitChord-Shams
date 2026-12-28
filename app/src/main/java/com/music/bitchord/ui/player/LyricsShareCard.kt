@@ -87,6 +87,7 @@ internal suspend fun lyricsCardPainter(
     story: Boolean = false,
     showLogo: Boolean = true,
     transparent: Boolean = false,
+    creditName: String = BRAND,
 ): LyricsCardPainter = withContext(Dispatchers.Default) {
     val type = Fonts(context)
     val cover = card.artworkUrl?.let { loadBitmap(context, it) }
@@ -97,9 +98,9 @@ internal suspend fun lyricsCardPainter(
     fun layoutOf(lines: List<LyricsShareLine>, minHeight: Float = 0f): CardLayout {
         val page = card.copy(lines = lines)
         return if (story) {
-            layoutStory(context, type, page, cover, showLogo, transparent)
+            layoutStory(context, type, page, cover, showLogo, transparent, creditName)
         } else {
-            layoutCard(context, type, page, cover, showLogo, transparent, minHeight)
+            layoutCard(context, type, page, cover, showLogo, transparent, minHeight, creditName)
         }
     }
     var layouts = pages.map { layoutOf(it) }
@@ -147,6 +148,7 @@ private fun layoutCard(
     transparent: Boolean,
     /** Grown to at least this tall, so every page of a share shares one frame. */
     minHeight: Float = 0f,
+    creditName: String = BRAND,
 ): CardLayout {
     // ── Sizing ──────────────────────────────────────────────────────────────
     // No room is reserved for the words to sit in: they get their own height,
@@ -179,11 +181,11 @@ private fun layoutCard(
         val brand = type.heading(46f, 0xE6FFFFFF.toInt()).apply {
             textAlign = Paint.Align.RIGHT
         }
-        canvas.drawText(BRAND, CARD_W - CARD_MARGIN, HEADER_BASELINE, brand)
+        canvas.drawText(creditName, CARD_W - CARD_MARGIN, HEADER_BASELINE, brand)
         drawLogo(
             canvas,
             context,
-            CARD_W - CARD_MARGIN - brand.measureText(BRAND) - LOGO_GAP,
+            CARD_W - CARD_MARGIN - brand.measureText(creditName) - LOGO_GAP,
             HEADER_BASELINE,
         )
     }
@@ -219,6 +221,7 @@ private fun layoutStory(
     cover: Bitmap?,
     showLogo: Boolean,
     transparent: Boolean,
+    creditName: String = BRAND,
 ): CardLayout {
     val height = MAX_CARD_H
     val bitmap = Bitmap.createBitmap(CARD_W, height.roundToInt(), Bitmap.Config.ARGB_8888)
@@ -290,7 +293,7 @@ private fun layoutStory(
             mark.draw(canvas)
             brandX += markW + 8f
         }
-        canvas.drawText(BRAND, brandX, baseline, brand)
+        canvas.drawText(creditName, brandX, baseline, brand)
     }
     return CardLayout(bitmap.width, bitmap.height, bitmap, place(plan, x, top + STORY_PAD))
 }
@@ -316,12 +319,12 @@ private fun layoutStory(
 internal class LyricsCardPainter internal constructor(
     /** The share's cards in order; the painter shows the one being sung. */
     private val pages: List<CardPage>,
-) {
+) : SharePainter {
     /** How many cards the picked lines were dealt over. */
-    val pageCount: Int get() = pages.size
+    override val pageCount: Int get() = pages.size
 
-    val width: Int get() = pages.first().layout.width
-    val height: Int get() = pages.first().layout.height
+    override val width: Int get() = pages.first().layout.width
+    override val height: Int get() = pages.first().layout.height
 
     // The page being drawn, and the per-page tables below rebuilt when it
     // turns. Pages turn at most a handful of times in a share, so rebuilding
@@ -393,7 +396,7 @@ internal class LyricsCardPainter internal constructor(
     }
 
     /** The card at [positionMs] (track time; null for the still card), into [into] when given. */
-    fun render(positionMs: Long?, into: Bitmap? = null): Bitmap {
+    override fun render(positionMs: Long?, into: Bitmap?): Bitmap {
         val bitmap = into ?: Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
         bitmap.eraseColor(Color.TRANSPARENT)
         val canvas = if (cachedCanvasTarget === bitmap) {
@@ -431,29 +434,50 @@ internal class LyricsCardPainter internal constructor(
         val start = pages[boundary].startMs!!
         val progress = ((positionMs - (start - PAGE_FADE_MS / 2)).toFloat() / PAGE_FADE_MS)
             .coerceIn(0f, 1f)
-        val eased = smootherstep(progress)
+        // Sequential fade, never a blend: the old card's lines fade fully out
+        // over the first half, then the new card's lines fade in over the
+        // second. Blending both at once superimposed two chunks of text and
+        // neither could be read. The backdrop/panel/credit are shared by
+        // every page, so they are drawn once at full strength underneath and
+        // only the lyric rows fade — no background flash at the midpoint.
+        val oldAlpha = if (progress < 0.5f) 1f - smootherstep(progress * 2f) else 0f
+        val newAlpha = if (progress < 0.5f) 0f else smootherstep((progress - 0.5f) * 2f)
         val bitmaps = fadeBitmaps ?: arrayOf(
             Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888),
             Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888),
         ).also { fadeBitmaps = it }
-        for ((slot, index) in listOf(0 to boundary - 1, 1 to boundary)) {
+        drawBase(canvas, boundary)
+        for ((slot, index, alpha) in listOf(
+            Triple(0, boundary - 1, oldAlpha),
+            Triple(1, boundary, newAlpha),
+        )) {
+            if (alpha <= 0f) continue
             val bitmap = bitmaps[slot]
             bitmap.eraseColor(Color.TRANSPARENT)
-            drawPage(Canvas(bitmap), index, positionMs)
+            drawRows(Canvas(bitmap), index, positionMs)
+            fadePaint.alpha = (alpha * 255).roundToInt()
+            canvas.drawBitmap(bitmap, 0f, 0f, fadePaint)
         }
-        fadePaint.alpha = ((1f - eased) * 255).roundToInt()
-        canvas.drawBitmap(bitmaps[0], 0f, 0f, fadePaint)
-        fadePaint.alpha = (eased * 255).roundToInt()
-        canvas.drawBitmap(bitmaps[1], 0f, 0f, fadePaint)
         fadePaint.alpha = 255
+    }
+
+    /** Backdrop, panel and credit of one card, without its lyric rows. */
+    private fun drawBase(canvas: Canvas, index: Int) {
+        turnTo(index)
+        canvas.drawBitmap(layout.base, 0f, 0f, basePaint)
+    }
+
+    /** Lyric rows of one card at [positionMs], without the backdrop. */
+    private fun drawRows(canvas: Canvas, index: Int, positionMs: Long?) {
+        turnTo(index)
+        val activeRank = positionMs?.let(::activeRank) ?: -1f
+        for (placed in layout.rows) drawRow(canvas, placed, positionMs, activeRank)
     }
 
     /** One card whole — backdrop, panel, credit and its lines at [positionMs]. */
     private fun drawPage(canvas: Canvas, index: Int, positionMs: Long?) {
-        turnTo(index)
-        canvas.drawBitmap(layout.base, 0f, 0f, basePaint)
-        val activeRank = positionMs?.let(::activeRank) ?: -1f
-        for (placed in layout.rows) drawRow(canvas, placed, positionMs, activeRank)
+        drawBase(canvas, index)
+        drawRows(canvas, index, positionMs)
     }
 
     /** Continuous cursor rank across the sung lines, easing smoothly during line changes. */

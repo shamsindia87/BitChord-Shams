@@ -2393,6 +2393,18 @@ fun SettingsScreen(
             }
         }
 
+        if (shows(SettingsCategory.LANGUAGE)) SearchableSettingsGroup(
+            search,
+            header = stringResource(R.string.about),
+        ) {
+            row("BitChord", "about", "modified", "shams") {
+                SettingsRow(
+                    title = stringResource(R.string.app_name),
+                    subtitle = stringResource(R.string.modified_by_shams),
+                )
+            }
+        }
+
         // Read after every group above has had its turn at the query, which is
         // what makes this an accurate "nothing here" rather than a guess.
         if (searching && !search.anyMatch) {

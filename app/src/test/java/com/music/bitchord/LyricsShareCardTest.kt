@@ -4,6 +4,7 @@ import com.music.bitchord.ui.player.LyricsShareLine
 import com.music.bitchord.ui.player.SHARE_CARD_CHAR_BUDGET
 import com.music.bitchord.ui.player.fitsOnCard
 import com.music.bitchord.ui.player.isRtl
+import com.music.bitchord.ui.player.paginateShareLines
 import com.music.bitchord.ui.player.shareTimeline
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -17,6 +18,44 @@ import org.junit.Test
  * pick is the one place a limit can sit.
  */
 class LyricsShareCardTest {
+    private fun line(text: String) = LyricsShareLine(text = text, subText = null)
+
+    @Test fun aShortPickIsOneCard() {
+        val pages = paginateShareLines(listOf(line("one"), line("two"), line("three")))
+        assertEquals(1, pages.size)
+        assertEquals(3, pages[0].size)
+    }
+
+    @Test fun aLongPickDealsOverCardsWithoutDroppingLines() {
+        val lines = (1..20).map { line("line number $it of the song, sung out loud") }
+        val pages = paginateShareLines(lines)
+        assertTrue(pages.size > 1)
+        assertEquals(lines, pages.flatten())
+        for (page in pages) {
+            assertTrue(page.sumOf { it.text.length } <= SHARE_CARD_CHAR_BUDGET)
+        }
+    }
+
+    @Test fun shortLinesStillChunkFiveToACard() {
+        val pages = paginateShareLines((1..12).map { line("la $it") })
+        assertEquals(listOf(5, 5, 2), pages.map { it.size })
+    }
+
+    @Test fun oneVeryLongLineGetsACardOfItsOwn() {
+        val long = line("x".repeat(SHARE_CARD_CHAR_BUDGET + 50))
+        val pages = paginateShareLines(listOf(line("before"), long, line("after")))
+        assertEquals(listOf(listOf("before"), listOf(long.text), listOf("after")), pages.map { page -> page.map { it.text } })
+    }
+
+    @Test fun aGapMarkerTravelsWithTheLineAfterIt() {
+        val gap = LyricsShareLine(text = "", subText = null, isGap = true)
+        val filler = line("y".repeat(SHARE_CARD_CHAR_BUDGET - 5))
+        val pages = paginateShareLines(listOf(filler, gap, line("next verse")))
+        assertEquals(2, pages.size)
+        assertTrue(pages[1].first().isGap)
+        assertEquals("next verse", pages[1].last().text)
+    }
+
     /** At the length a line of a song usually has. */
     private val shortLine = "Nie dzwoń do mnie teraz, nie przeszkadzaj mi"
 
@@ -90,10 +129,10 @@ class LyricsShareCardTest {
 
     /**
      * Short lines picked across a whole song each bring a break of their own,
-     * so the character budget alone does not bound the clip: a pick spread
-     * wide enough stops at three minutes rather than exporting on and on.
+     * so nothing else bounds the clip: a pick spread wide enough stops at ten
+     * minutes rather than exporting on and on.
      */
-    @Test fun aClipSpreadAcrossTheWholeSongStopsAtThreeMinutes() {
+    @Test fun aClipSpreadAcrossTheWholeSongStopsAtTenMinutes() {
         val lines = buildList {
             repeat(20) { i ->
                 if (i > 0) add(LyricsShareLine(text = "", subText = null, isGap = true, startMs = i * 30_000L - 20_000L, endMs = i * 30_000L))
@@ -101,6 +140,6 @@ class LyricsShareCardTest {
             }
         }
         val timeline = shareTimeline(lines)!!
-        assertTrue("was ${timeline.durationMs} ms", timeline.durationMs <= 180_000L)
+        assertTrue("was ${timeline.durationMs} ms", timeline.durationMs <= 600_000L)
     }
 }

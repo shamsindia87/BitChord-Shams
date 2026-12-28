@@ -129,8 +129,15 @@ fun fitsOnCard(taken: Int, text: String?): Boolean =
  * travels with the line after it — a skip that lands on a new card is marked
  * at the top of that card rather than left dangling at the foot of the last.
  * One very long line gets a card of its own rather than being refused.
+ *
+ * [maxLines] caps sung lines per card (standard [SHARE_CARD_MAX_LINES]);
+ * animation/intro templates pass 1 so each card/page holds a single line
+ * with its translation, the next line turning to the next card.
  */
-fun paginateShareLines(lines: List<LyricsShareLine>): List<List<LyricsShareLine>> {
+fun paginateShareLines(
+    lines: List<LyricsShareLine>,
+    maxLines: Int = SHARE_CARD_MAX_LINES,
+): List<List<LyricsShareLine>> {
     if (lines.isEmpty()) return listOf(emptyList())
     val pages = mutableListOf<MutableList<LyricsShareLine>>()
     var page = mutableListOf<LyricsShareLine>()
@@ -142,7 +149,7 @@ fun paginateShareLines(lines: List<LyricsShareLine>): List<List<LyricsShareLine>
             continue
         }
         val sungOnPage = page.count { !it.isGap }
-        if (sungOnPage > 0 && (sungOnPage >= SHARE_CARD_MAX_LINES || !fitsOnCard(taken, line.text))) {
+        if (sungOnPage > 0 && (sungOnPage >= maxLines.coerceAtLeast(1) || !fitsOnCard(taken, line.text))) {
             pages += page
             page = mutableListOf()
             taken = 0

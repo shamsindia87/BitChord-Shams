@@ -30,6 +30,7 @@
     <string name="connect_output_playing_there">Playing %1$s there</string>
     <string name="channel_count">%1$d ch</string>
     <string name="choose_lyrics_provider">Choose lyrics provider</string>
+    <string name="custom_lyrics">Custom lyrics / translation</string>
     <string name="clear">Clear</string>
     <string name="close_lyrics">Close lyrics</string>
     <string name="data_saver">Data-Saver</string>

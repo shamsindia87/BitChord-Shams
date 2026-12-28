@@ -149,6 +149,8 @@ internal fun AndroidLyricsShareSheet(
     var translationScale by remember(request) { mutableFloatStateOf(1f) }
     var animSpeed by remember(request) { mutableFloatStateOf(1f) }
     var introSeconds by remember(request) { mutableStateOf(0) }
+    var introType by remember(request) { mutableStateOf(ShareIntro.STAR_ZOOM) }
+    var shareAnimation by remember(request) { mutableStateOf(ShareAnimation.NONE) }
     var fadeSeconds by remember(request) { mutableStateOf(0) }
     val savedPreset by AppSettings.lyricsSharePreset.collectAsStateWithLifecycle()
     var uploadedVideo by remember(request) { mutableStateOf<Uri?>(null) }
@@ -167,7 +169,7 @@ internal fun AndroidLyricsShareSheet(
         uploadedVideo = uploadedVideo, backgroundImage = backgroundImage,
         textScale = textScale, showTranslation = showTranslation, content = content,
         translationScale = translationScale, animSpeed = animSpeed,
-        introSeconds = if (style == ShareStyle.KINETIC) introSeconds else 0,
+        introSeconds = introSeconds.coerceIn(0, 10), introType = introType, animation = shareAnimation,
     )
     // Video — the song, the words sweeping with it, on the gradient or a
     // Canvas — or Image: the still card, every line lit white. Image has no
@@ -179,8 +181,8 @@ internal fun AndroidLyricsShareSheet(
     }
     // Synced lines carry where they are sung: the share becomes a video of
     // that stretch of the song, each line lighting up as the vocal reaches it.
-    val timeline = remember(request, style, introSeconds) {
-        shareTimeline(request.lines, if (style == ShareStyle.KINETIC) introSeconds * 1000L else 0L)
+    val timeline = remember(request, introSeconds) {
+        shareTimeline(request.lines, introSeconds.coerceIn(0, 10) * 1000L)
     }
     // Nothing would move in a video with no vocal to follow and no clip.
     val videoPossible = timeline != null || clips.isNotEmpty()
@@ -200,10 +202,15 @@ internal fun AndroidLyricsShareSheet(
         saved = false
         runCatching {
             val paint: SharePainter = if (style == ShareStyle.CLASSIC) {
-                lyricsCardPainter(
-                    context, request.copy(lines = shareContentLines(request.lines, content)),
-                    story, showLogo, transparent = clip != null,
-                    creditName = customName.trim().ifBlank { "BitChord" },
+                decorateSharePainter(
+                    lyricsCardPainter(
+                        context, request.copy(lines = shareContentLines(request.lines, content)),
+                        story, showLogo, transparent = clip != null,
+                        creditName = customName.trim().ifBlank { "BitChord" },
+                    ),
+                    styleOptions,
+                    request.lines.firstOrNull { !it.isGap }?.startMs,
+                    title = request.song.title, artist = request.song.artist,
                 )
             } else {
                 shareStylePainter(context, request, styleOptions)
@@ -226,10 +233,15 @@ internal fun AndroidLyricsShareSheet(
             // The export lays its own background — the clip, or the backdrop —
             // so the card it is handed is always the bare one.
             val overlay: SharePainter = if (style == ShareStyle.CLASSIC) {
-                lyricsCardPainter(
-                    context, request.copy(lines = shareContentLines(request.lines, content)),
-                    story, showLogo, transparent = true,
-                    creditName = customName.trim().ifBlank { "BitChord" },
+                decorateSharePainter(
+                    lyricsCardPainter(
+                        context, request.copy(lines = shareContentLines(request.lines, content)),
+                        story, showLogo, transparent = true,
+                        creditName = customName.trim().ifBlank { "BitChord" },
+                    ),
+                    styleOptions,
+                    request.lines.firstOrNull { !it.isGap }?.startMs,
+                    title = request.song.title, artist = request.song.artist,
                 )
             } else {
                 shareStylePainter(context, request, styleOptions)
@@ -237,7 +249,7 @@ internal fun AndroidLyricsShareSheet(
             exportLyricsVideo(
                 context, request, clip, overlay, portrait = story,
                 tier = tier, fps = fps, quality = quality,
-                preRollMs = if (style == ShareStyle.KINETIC) introSeconds * 1000L else 0L,
+                preRollMs = introSeconds.coerceIn(0, 10) * 1000L,
                 fadeMs = fadeSeconds * 1000L,
             ) { progress ->
                 exportProgress = progress
@@ -331,6 +343,42 @@ internal fun AndroidLyricsShareSheet(
                 selected = content.ordinal,
                 onSelect = { content = ShareContent.entries[it]; haptics.play(Haptic.Tap) },
             )
+            Text(
+                text = stringResource(R.string.lyrics_share_intro),
+                style = MaterialTheme.typography.bodyMedium, color = Color.White.copy(alpha = 0.7f),
+                modifier = Modifier.fillMaxWidth().padding(start = 4.dp),
+            )
+            ChipRow(
+                labels = listOf("Off") + (1..10).map { "${it}s" },
+                selected = introSeconds.coerceIn(0, 10),
+                onSelect = { introSeconds = it; haptics.play(Haptic.Tap) },
+            )
+            if (introSeconds > 0) {
+                ChipRow(
+                    labels = listOf(
+                        "Star zoom", "Rose bloom", "Orb rise", "Window moon", "Birds fly-in",
+                        "Petals burst", "Vinyl spin-in", "Aurora sweep", "Hearts float-up",
+                        "Title card",
+                    ),
+                    selected = introType.ordinal,
+                    onSelect = { introType = ShareIntro.entries[it]; haptics.play(Haptic.Tap) },
+                )
+            }
+            Text(
+                text = stringResource(R.string.lyrics_share_animation),
+                style = MaterialTheme.typography.bodyMedium, color = Color.White.copy(alpha = 0.7f),
+                modifier = Modifier.fillMaxWidth().padding(start = 4.dp),
+            )
+            ChipRow(
+                labels = listOf(
+                    "Off", "Night birds", "Glass orb", "White rose", "Pink sky",
+                    "Pink roses", "Window moon", "Rain window", "Falling petals",
+                    "Snow", "Fireflies", "Ocean waves", "Aurora", "Floating hearts",
+                    "Butterflies", "Shooting stars", "Vinyl",
+                ),
+                selected = shareAnimation.ordinal,
+                onSelect = { shareAnimation = ShareAnimation.entries[it]; haptics.play(Haptic.Tap) },
+            )
             if (style != ShareStyle.CLASSIC) {
                 ChipRow(
                     labels = listOf("Topo Blue", "Topo Black", "Topo Red", "Topo Green", "Wavy",
@@ -380,18 +428,6 @@ internal fun AndroidLyricsShareSheet(
                         onClick = { imagePicker.launch("image/*") },
                     )
                 }
-                if (style == ShareStyle.KINETIC) {
-                    Text(
-                        text = stringResource(R.string.lyrics_share_intro),
-                        style = MaterialTheme.typography.bodyMedium, color = Color.White.copy(alpha = 0.7f),
-                        modifier = Modifier.fillMaxWidth().padding(start = 4.dp),
-                    )
-                    ChipRow(
-                        labels = listOf("Off", "1s", "2s", "3s"),
-                        selected = introSeconds.coerceIn(0, 3),
-                        onSelect = { introSeconds = it },
-                    )
-                }
                 OptionSlider(stringResource(R.string.lyrics_share_text_size), textScale, 0.7f..1.4f) { textScale = it }
                 Row(
                     modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp))
@@ -434,7 +470,7 @@ internal fun AndroidLyricsShareSheet(
                                 listOf(
                                     style.name, pattern.name, shareFont.name, colours.name, aspect.name,
                                     textScale, showTranslation, translationScale, animSpeed,
-                                    introSeconds, fadeSeconds, tier, fps, quality, content.name,
+                                    introSeconds, fadeSeconds, tier, fps, quality, content.name, shareAnimation.name, introType.name,
                                 ).joinToString("|"),
                             )
                             haptics.play(Haptic.Tap)
@@ -456,10 +492,12 @@ internal fun AndroidLyricsShareSheet(
                                 showTranslation = parts[6].toBoolean()
                                 translationScale = parts[7].toFloat()
                                 animSpeed = parts[8].toFloat()
-                                introSeconds = parts[9].toInt()
+                                introSeconds = parts[9].toInt().coerceIn(0, 10)
                                 fadeSeconds = parts[10].toInt()
                                 tier = parts[11].toInt(); fps = parts[12].toInt(); quality = parts[13].toInt()
                                 parts.getOrNull(14)?.let { content = ShareContent.valueOf(it) }
+                                parts.getOrNull(15)?.let { shareAnimation = ShareAnimation.valueOf(it) }
+                                parts.getOrNull(16)?.let { introType = ShareIntro.valueOf(it) }
                             }
                             haptics.play(Haptic.Tap)
                         },

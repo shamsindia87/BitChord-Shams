@@ -38,7 +38,6 @@ import com.music.bitchord.data.lyrics.LyricLine
 import com.music.bitchord.data.model.Song
 import com.music.bitchord.sharedui.resources.Res
 import com.music.bitchord.sharedui.resources.cancel
-import com.music.bitchord.sharedui.resources.lyrics_share_pick_limit
 import com.music.bitchord.sharedui.resources.share
 import com.music.bitchord.ui.haptics.Haptic
 import com.music.bitchord.ui.haptics.Haptics
@@ -97,12 +96,18 @@ data class LyricsShareRequest(
  *
  * About five short lines — the point where the size ladder still lands near its
  * top rung and the type stays big enough to read in a chat without pinching.
- * Past it the only ways to keep going would be to shrink the type or to grow
- * the card past the 9:16 it is meant to be, so the player stops the pick
- * instead: the line is not added, and the bar says why. Nothing already picked
- * is ever dropped.
+ * This bounds one card, not the pick: as many lines as the reader wants can be
+ * chosen, and [paginateShareLines] deals them over as many cards as they need,
+ * the share video turning from one card to the next as the song reaches it.
  */
 const val SHARE_CARD_CHAR_BUDGET = 250
+
+/**
+ * Most sung lines on one card, however short they are: four or five lines
+ * with their translations is the card as it has always looked, and a verse
+ * of very short lines dealt ten to a card would stop reading as that card.
+ */
+const val SHARE_CARD_MAX_LINES = 5
 
 /**
  * Whether a line of [text] can still join a card already holding [taken]
@@ -116,6 +121,40 @@ const val SHARE_CARD_CHAR_BUDGET = 250
  */
 fun fitsOnCard(taken: Int, text: String?): Boolean =
     taken + (text?.length ?: 0) <= SHARE_CARD_CHAR_BUDGET
+
+/**
+ * The picked lines dealt over cards of [SHARE_CARD_CHAR_BUDGET] characters:
+ * lines join the card being filled until the next one would overflow it, then
+ * a fresh card starts. Order is kept, no line is dropped, and a gap marker
+ * travels with the line after it — a skip that lands on a new card is marked
+ * at the top of that card rather than left dangling at the foot of the last.
+ * One very long line gets a card of its own rather than being refused.
+ */
+fun paginateShareLines(lines: List<LyricsShareLine>): List<List<LyricsShareLine>> {
+    if (lines.isEmpty()) return listOf(emptyList())
+    val pages = mutableListOf<MutableList<LyricsShareLine>>()
+    var page = mutableListOf<LyricsShareLine>()
+    var taken = 0
+    var pendingGap: LyricsShareLine? = null
+    for (line in lines) {
+        if (line.isGap) {
+            pendingGap = line
+            continue
+        }
+        val sungOnPage = page.count { !it.isGap }
+        if (sungOnPage > 0 && (sungOnPage >= SHARE_CARD_MAX_LINES || !fitsOnCard(taken, line.text))) {
+            pages += page
+            page = mutableListOf()
+            taken = 0
+        }
+        pendingGap?.let { page += it }
+        pendingGap = null
+        page += line
+        taken += line.text.length
+    }
+    if (page.isNotEmpty() || pages.isEmpty()) pages += page
+    return pages
+}
 
 /**
  * Whether lines can be put on a card at all here.
@@ -156,9 +195,9 @@ internal class LyricsPicker(
  * The pick mode's state machine: the lines, what may be added to them, and the
  * card the chosen ones make.
  *
- * Adding is subject to [SHARE_CARD_CHAR_BUDGET], counted across everything
- * already chosen: the card draws every line it is handed, so the pick is the
- * only place a limit can sit without dropping words afterwards.
+ * Adding is unlimited — the whole song, if the reader wants it. The card
+ * budget is per card ([paginateShareLines]), so a long pick becomes a video
+ * that turns through several cards instead of a refusal at the sixth line.
  */
 @Composable
 internal fun rememberLyricsPicker(
@@ -172,10 +211,6 @@ internal fun rememberLyricsPicker(
     /** Where the finished card goes; never called on a platform that has none. */
     onCard: (LyricsShareRequest) -> Unit,
 ): LyricsPicker {
-    // Said once, when a line is refused, and gone by the time the finger moves
-    // on — the way every other refusal in this player is worded.
-    val cardFullMessage = stringResource(Res.string.lyrics_share_pick_limit)
-
     // Whether the reader is picking lines for a share card, and which ones.
     // Kept as two values rather than as `Set<Int>?`: the mode opens with nothing
     // chosen yet, and a null-means-off set cannot represent being in the mode and
@@ -198,30 +233,11 @@ internal fun rememberLyricsPicker(
         overBudget = false
     }
 
-    val usedChars: () -> Int = {
-        picks.sumOf { index -> lines.orEmpty().getOrNull(index)?.text?.length ?: 0 }
-    }
     val toggle: (Int) -> Unit = { index ->
-        val text = lines.orEmpty().getOrNull(index)?.text
-        when {
-            index in picks -> {
-                picks = picks - index
-                overBudget = false
-            }
-
-            fitsOnCard(usedChars(), text) -> {
-                picks = picks + index
-                overBudget = false
-            }
-
-            // A line that will not fit says so and nothing else lights up. The
-            // bar is not the place to say it: it is two buttons over somebody's
-            // words, and a line that stays dim is the answer.
-            else -> {
-                overBudget = true
-                PlayerPlatform.host.showMessage(cardFullMessage)
-            }
-        }
+        // No cap: however many lines are picked, the share deals them over
+        // as many cards as they need (see paginateShareLines).
+        picks = if (index in picks) picks - index else picks + index
+        overBudget = false
     }
     // The only way in, so it has to open the mode *and* — once the mode is open
     // — behave exactly as a tap does. Otherwise the same press on the same line
@@ -235,9 +251,6 @@ internal fun rememberLyricsPicker(
             picking = true
             picks = emptySet()
             overBudget = false
-            // The first line goes through the same budget as the rest, so one
-            // very long one opens the mode with nothing chosen rather than
-            // opening it already too big to send.
             toggle(index)
         }
     }

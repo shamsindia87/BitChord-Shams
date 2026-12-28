@@ -275,6 +275,20 @@ internal fun AndroidLyricsShareSheet(
                 }
             }
 
+            // A pick longer than one card turns through several in the
+            // video; the preview already plays that turn. Say how many, so
+            // the first card alone doesn't read as lines having been lost.
+            // (Image mode saves this first card.)
+            val pageCount = remember(request) { paginateShareLines(request.lines).size }
+            if (pageCount > 1) {
+                Text(
+                    text = stringResource(R.string.lyrics_share_pages, pageCount),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = Color.White.copy(alpha = 0.7f),
+                    textAlign = TextAlign.Center,
+                )
+            }
+
             // Opens as a story; this switches between the two shapes.
             ShareAction(
                 label = stringResource(if (story) R.string.lyrics_share_story_revert else R.string.lyrics_share_story),

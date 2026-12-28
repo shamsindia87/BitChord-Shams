@@ -90,12 +90,34 @@ internal suspend fun lyricsCardPainter(
 ): LyricsCardPainter = withContext(Dispatchers.Default) {
     val type = Fonts(context)
     val cover = card.artworkUrl?.let { loadBitmap(context, it) }
-    val layout = if (story) {
-        layoutStory(context, type, card, cover, showLogo, transparent)
-    } else {
-        layoutCard(context, type, card, cover, showLogo, transparent)
+    // However many lines were picked, one card only ever holds a cardful:
+    // the rest are further cards, and the painter turns to each as the song
+    // reaches its lines. A still render is the first card.
+    val pages = paginateShareLines(card.lines)
+    fun layoutOf(lines: List<LyricsShareLine>, minHeight: Float = 0f): CardLayout {
+        val page = card.copy(lines = lines)
+        return if (story) {
+            layoutStory(context, type, page, cover, showLogo, transparent)
+        } else {
+            layoutCard(context, type, page, cover, showLogo, transparent, minHeight)
+        }
     }
-    LyricsCardPainter(layout, card.lines)
+    var layouts = pages.map { layoutOf(it) }
+    // The video frame is one size, so in card shape every page is laid out
+    // again at the tallest page's height — the passage stays at the top, the
+    // credit at the foot, and turning a page never changes the frame. The
+    // story is already one fixed 9:16 for every page.
+    val tallest = layouts.maxOfOrNull { it.height } ?: 0
+    if (!story && layouts.any { it.height != tallest }) {
+        layouts = pages.map { layoutOf(it, tallest.toFloat()) }
+    }
+    LyricsCardPainter(layouts.zip(pages) { layout, lines -> CardPage(layout, lines) })
+}
+
+/** One card of a share: its layout and the picked lines that landed on it. */
+internal class CardPage internal constructor(val layout: CardLayout, val lines: List<LyricsShareLine>) {
+    /** Where this card's stretch of the song begins; null when unsynced. */
+    val startMs: Long? = lines.firstNotNullOfOrNull { it.startMs }
 }
 
 /** A row of the passage, and where it sits on the card. */
@@ -123,6 +145,8 @@ private fun layoutCard(
     cover: Bitmap?,
     showLogo: Boolean,
     transparent: Boolean,
+    /** Grown to at least this tall, so every page of a share shares one frame. */
+    minHeight: Float = 0f,
 ): CardLayout {
     // ── Sizing ──────────────────────────────────────────────────────────────
     // No room is reserved for the words to sit in: they get their own height,
@@ -141,7 +165,7 @@ private fun layoutCard(
     // land past the bottom by a rounding error and be replaced by a mark
     // saying something was left out.
     val bodyBottom = bodyTop + plan.content
-    val cardH = bodyBottom + GAP_BELOW_BODY + FOOTER_THUMB + FOOTER_PAD
+    val cardH = maxOf(bodyBottom + GAP_BELOW_BODY + FOOTER_THUMB + FOOTER_PAD, minHeight)
 
     val bitmap = Bitmap.createBitmap(CARD_W, cardH.roundToInt(), Bitmap.Config.ARGB_8888)
     val canvas = Canvas(bitmap)
@@ -290,11 +314,40 @@ private fun layoutStory(
  * Not thread-safe: it reuses its paints. One instance per thread that draws.
  */
 internal class LyricsCardPainter internal constructor(
-    private val layout: CardLayout,
-    private val lines: List<LyricsShareLine>,
+    /** The share's cards in order; the painter shows the one being sung. */
+    private val pages: List<CardPage>,
 ) {
-    val width: Int get() = layout.width
-    val height: Int get() = layout.height
+    /** How many cards the picked lines were dealt over. */
+    val pageCount: Int get() = pages.size
+
+    val width: Int get() = pages.first().layout.width
+    val height: Int get() = pages.first().layout.height
+
+    // The page being drawn, and the per-page tables below rebuilt when it
+    // turns. Pages turn at most a handful of times in a share, so rebuilding
+    // two small arrays then beats keeping a set per page.
+    private var pageIndex = -1
+    private var layout: CardLayout = pages.first().layout
+    private var lines: List<LyricsShareLine> = pages.first().lines
+
+    /** The card [positionMs] falls on: the last whose lines have begun. */
+    private fun pageAt(positionMs: Long?): Int {
+        if (positionMs == null || pages.size == 1) return 0
+        var index = 0
+        for (i in pages.indices) {
+            val start = pages[i].startMs ?: continue
+            if (positionMs >= start) index = i
+        }
+        return index
+    }
+
+    private fun turnTo(index: Int) {
+        if (index == pageIndex) return
+        pageIndex = index
+        layout = pages[index].layout
+        lines = pages[index].lines
+        rebuildRanks()
+    }
 
     private val basePaint = Paint(Paint.FILTER_BITMAP_FLAG)
     private val scratch = Paint(Paint.ANTI_ALIAS_FLAG or Paint.SUBPIXEL_TEXT_FLAG)
@@ -315,17 +368,26 @@ internal class LyricsCardPainter internal constructor(
     }
 
     /** Each line's place among the sung lines (gaps don't count), for the falloff. */
-    private val rank = IntArray(lines.size).also { ranks ->
-        var next = 0
-        lines.forEachIndexed { index, line -> ranks[index] = if (line.isGap) -1 else next++ }
-    }
+    private var rank = IntArray(0)
 
     /** Start timestamps of all sung lines (in order of rank), for smooth line handovers. */
-    private val sungStarts = LongArray(lines.count { !it.isGap }).also { starts ->
-        var next = 0
-        lines.forEach { line ->
-            if (!line.isGap) {
-                starts[next++] = line.startMs ?: line.timing?.timeMs ?: 0L
+    private var sungStarts = LongArray(0)
+
+    init {
+        turnTo(0)
+    }
+
+    private fun rebuildRanks() {
+        rank = IntArray(lines.size).also { ranks ->
+            var next = 0
+            lines.forEachIndexed { index, line -> ranks[index] = if (line.isGap) -1 else next++ }
+        }
+        sungStarts = LongArray(lines.count { !it.isGap }).also { starts ->
+            var next = 0
+            lines.forEach { line ->
+                if (!line.isGap) {
+                    starts[next++] = line.startMs ?: line.timing?.timeMs ?: 0L
+                }
             }
         }
     }
@@ -346,8 +408,49 @@ internal class LyricsCardPainter internal constructor(
         return bitmap
     }
 
+    // Page-turn crossfade scratch: each card drawn whole, then blended.
+    private var fadeBitmaps: Array<Bitmap>? = null
+    private val fadePaint = Paint(Paint.FILTER_BITMAP_FLAG)
+
     /** Draws the card onto [canvas] at the card's own pixel size. */
     fun drawOn(canvas: Canvas, positionMs: Long?) {
+        // Turning a page crossfades around the moment the next card's lines
+        // begin, rather than cutting: half the fade runs on the old card's
+        // last words, half on the new card's first.
+        val boundary = positionMs?.let { at ->
+            pages.indices.firstOrNull { i ->
+                i > 0 && pages[i].startMs?.let { start ->
+                    at >= start - PAGE_FADE_MS / 2 && at < start + PAGE_FADE_MS / 2
+                } == true
+            }
+        }
+        if (positionMs == null || boundary == null) {
+            drawPage(canvas, pageAt(positionMs), positionMs)
+            return
+        }
+        val start = pages[boundary].startMs!!
+        val progress = ((positionMs - (start - PAGE_FADE_MS / 2)).toFloat() / PAGE_FADE_MS)
+            .coerceIn(0f, 1f)
+        val eased = smootherstep(progress)
+        val bitmaps = fadeBitmaps ?: arrayOf(
+            Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888),
+            Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888),
+        ).also { fadeBitmaps = it }
+        for ((slot, index) in listOf(0 to boundary - 1, 1 to boundary)) {
+            val bitmap = bitmaps[slot]
+            bitmap.eraseColor(Color.TRANSPARENT)
+            drawPage(Canvas(bitmap), index, positionMs)
+        }
+        fadePaint.alpha = ((1f - eased) * 255).roundToInt()
+        canvas.drawBitmap(bitmaps[0], 0f, 0f, fadePaint)
+        fadePaint.alpha = (eased * 255).roundToInt()
+        canvas.drawBitmap(bitmaps[1], 0f, 0f, fadePaint)
+        fadePaint.alpha = 255
+    }
+
+    /** One card whole — backdrop, panel, credit and its lines at [positionMs]. */
+    private fun drawPage(canvas: Canvas, index: Int, positionMs: Long?) {
+        turnTo(index)
         canvas.drawBitmap(layout.base, 0f, 0f, basePaint)
         val activeRank = positionMs?.let(::activeRank) ?: -1f
         for (placed in layout.rows) drawRow(canvas, placed, positionMs, activeRank)
@@ -1073,6 +1176,9 @@ private val LINE_FALLOFF = floatArrayOf(1f, 0.70f, 0.52f, 0.40f, 0.32f)
 
 /** How long a line change takes to hand over: crossfade window in milliseconds. */
 private const val LINE_CROSSFADE_MS = 450f
+
+/** How long turning to the next card takes, centred on its first line. */
+private const val PAGE_FADE_MS = 500L
 
 /** Quintic polynomial with zero 1st and 2nd derivatives at endpoints for zero jerk. */
 private fun smootherstep(t: Float): Float {

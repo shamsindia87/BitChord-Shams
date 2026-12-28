@@ -314,6 +314,10 @@ class AndroidPlayerHost(context: Context) : PlayerHost {
         request: LyricsShareRequest,
         onDismiss: () -> Unit,
     ) = AndroidLyricsShareSheet(hazeState = hazeState, request = request, onDismiss = onDismiss)
+
+    @Composable
+    override fun CustomLyricsDialog(trackId: String, lines: List<LyricLine>, onDismiss: () -> Unit) =
+        CustomLyricsEditor(trackId = trackId, lines = lines, onDismiss = onDismiss)
 }
 
 /**

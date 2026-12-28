@@ -10,7 +10,12 @@ import com.music.bitchord.ui.player.ShareStyleOptions
 import com.music.bitchord.ui.player.exportBitrate
 import com.music.bitchord.ui.player.exportSize
 import com.music.bitchord.ui.player.kineticChunks
+import com.music.bitchord.ui.player.ShareAnimation
+import com.music.bitchord.ui.player.ShareIntro
+import com.music.bitchord.ui.player.fitScaleFactor
+import com.music.bitchord.ui.player.introProgress
 import com.music.bitchord.ui.player.kineticColours
+import com.music.bitchord.ui.player.subRevealFraction
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -94,5 +99,32 @@ class LyricsShareStylesTest {
         assertEquals(listOf("হ্যালো", "No sub"), translationOnly.map { it.text })
         assertTrue(translationOnly.all { it.subText == null })
         assertEquals(0L, translationOnly[0].startMs)
+    }
+
+    @Test fun introAllStylesDuration() {
+        assertEquals(1f, introProgress(20_000L, 0, 15_000L))
+        assertEquals(0f, introProgress(20_000L, 10, 10_000L))
+        assertEquals(0.5f, introProgress(20_000L, 10, 15_000L), 0.001f)
+        assertEquals(1f, introProgress(20_000L, 3, 20_000L))
+        // Clamped to 10s max.
+        assertEquals(0f, introProgress(20_000L, 99, 10_000L))
+    }
+
+    @Test fun bengaliRevealSyncsWithWords() {
+        val words = listOf(1000L, 1500L, 2000L, 2500L)
+        assertEquals(0f, subRevealFraction(1000L, 3000L, words, 500L))
+        assertEquals(0.5f, subRevealFraction(1000L, 3000L, words, 1600L), 0.001f)
+        assertEquals(1f, subRevealFraction(1000L, 3000L, words, 2600L))
+        // No word timings: proportional to line time.
+        assertEquals(0.5f, subRevealFraction(1000L, 3000L, emptyList(), 2000L), 0.001f)
+    }
+
+    @Test fun fitAndAnimationCount() {
+        assertEquals(1f, fitScaleFactor(100f, 200f))
+        assertEquals(0.5f, fitScaleFactor(400f, 200f), 0.001f)
+        // Off + 16 animations.
+        assertEquals(17, ShareAnimation.entries.size)
+        assertEquals(10, ShareIntro.entries.size)
+        assertEquals(ShareIntro.STAR_ZOOM, ShareStyleOptions().introType)
     }
 }

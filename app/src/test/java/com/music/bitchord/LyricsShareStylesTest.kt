@@ -10,6 +10,8 @@ import com.music.bitchord.ui.player.ShareStyleOptions
 import com.music.bitchord.ui.player.exportBitrate
 import com.music.bitchord.ui.player.exportSize
 import com.music.bitchord.ui.player.kineticChunks
+import com.music.bitchord.ui.player.shareChunks
+import org.junit.Assert.assertFalse
 import com.music.bitchord.ui.player.ShareAnimation
 import com.music.bitchord.ui.player.ShareIntro
 import com.music.bitchord.ui.player.fitScaleFactor
@@ -32,6 +34,30 @@ class LyricsShareStylesTest {
         val lines = listOf(line("one"), LyricsShareLine("(...)", null, isGap = true), line("two"), line("three"))
         val chunks = kineticChunks(lines)
         assertEquals(listOf("one", "two", "three"), chunks.flatten().map { it.text })
+    }
+
+    @Test fun animationOrIntroMeansOneLinePerCard() {
+        // Neither selected: standard multi-line layout.
+        assertFalse(ShareStyleOptions().oneLinePerCard)
+        // Any of the 16 background animations, or any intro, selects it.
+        assertTrue(ShareStyleOptions(animation = ShareAnimation.NIGHT_BIRDS).oneLinePerCard)
+        assertTrue(ShareStyleOptions(animation = ShareAnimation.VINYL).oneLinePerCard)
+        assertTrue(ShareStyleOptions(introSeconds = 1).oneLinePerCard)
+        assertTrue(ShareStyleOptions(introSeconds = 10, introType = ShareIntro.TITLE_CARD).oneLinePerCard)
+    }
+
+    @Test fun oneLineChunksKeepBengaliWithItsLine() {
+        val lines = listOf(
+            LyricsShareLine("oh whoa", "ওহো"),
+            LyricsShareLine("(...)", null, isGap = true),
+            LyricsShareLine("oh whoa", "ওহো আবার"),
+            LyricsShareLine("short", "ছোট"),
+        )
+        // Standard: short lines pair up. One-line: never, gap is no page.
+        assertEquals(listOf(2, 1), shareChunks(lines, oneLinePerCard = false).map { it.size })
+        val pages = shareChunks(lines, oneLinePerCard = true)
+        assertEquals(listOf(1, 1, 1), pages.map { it.size })
+        assertEquals(listOf("ওহো", "ওহো আবার", "ছোট"), pages.map { it.single().subText })
     }
 
     @Test fun kineticColoursAlternate() {

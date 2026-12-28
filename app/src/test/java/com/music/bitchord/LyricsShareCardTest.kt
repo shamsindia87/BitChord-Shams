@@ -47,6 +47,25 @@ class LyricsShareCardTest {
         assertEquals(listOf(listOf("before"), listOf(long.text), listOf("after")), pages.map { page -> page.map { it.text } })
     }
 
+    @Test fun oneLinePerCardDealsEveryLineToItsOwnCard() {
+        val lines = listOf(
+            LyricsShareLine(text = "one", subText = "এক"),
+            LyricsShareLine(text = "", subText = null, isGap = true),
+            LyricsShareLine(text = "two", subText = "দুই"),
+            line("three"),
+        )
+        val pages = paginateShareLines(lines, maxLines = 1)
+        // Gap travels with "two"; each sung line + its Bengali alone per card.
+        assertEquals(3, pages.size)
+        assertEquals(listOf("one"), pages[0].map { it.text })
+        assertEquals("এক", pages[0].single().subText)
+        assertTrue(pages[1].first().isGap)
+        assertEquals("দুই", pages[1].last().subText)
+        assertEquals(listOf("three"), pages[2].map { it.text })
+        // Standard pagination unchanged.
+        assertEquals(1, paginateShareLines(lines).size)
+    }
+
     @Test fun aGapMarkerTravelsWithTheLineAfterIt() {
         val gap = LyricsShareLine(text = "", subText = null, isGap = true)
         val filler = line("y".repeat(SHARE_CARD_CHAR_BUDGET - 5))

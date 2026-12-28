@@ -429,6 +429,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         }
         val key = lyricsLookupKey(
             videoId, sources, AppSettings.lyricsSourceOrder.value, AppSettings.prioritizeSyllableSync.value,
+            AppSettings.customLyricsVersion.value,
         )
         if (lyricsFor == key) return
         // The duration lands a beat after the track, and a database match needs
@@ -452,6 +453,17 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         _lyrics.value = null
         _lyricsSource.value = null
         lyricsJob?.cancel()
+        // The listener's own lyrics for this song beat every provider.
+        val customLyrics = com.music.bitchord.data.lyrics.CustomLyrics.get(videoId)
+            ?.lyrics?.takeIf { it.isNotBlank() }
+            ?.let { com.music.bitchord.data.lyrics.CustomLyrics.parse(it) }
+            ?.takeIf { it.isNotEmpty() }
+        if (customLyrics != null) {
+            _lyrics.value = customLyrics
+            _lyricsSource.value = null
+            _lyricsChecked.value = true
+            return
+        }
         if (sources.isEmpty()) {
             // Switched off, or every source unticked. Nothing to look up, and
             // nothing to say about it — the player drops the lyric strip
@@ -4247,7 +4259,8 @@ internal fun lyricsLookupKey(
     sources: Set<LyricsSource>,
     order: List<LyricsSource>,
     prioritizeSyllableSync: Boolean,
-): List<Any> = listOf(videoId, sources, order, prioritizeSyllableSync)
+    customLyricsVersion: Int = 0,
+): List<Any> = listOf(videoId, sources, order, prioritizeSyllableSync, customLyricsVersion)
 
 /**
  * The requests a playlist import is sent in: the first seeds the new playlist,

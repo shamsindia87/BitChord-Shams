@@ -108,6 +108,8 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import com.music.bitchord.data.lyrics.LyricsTranslation
 import androidx.compose.ui.draw.alpha
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.ui.input.pointer.PointerEventPass
@@ -295,6 +297,9 @@ fun SettingsScreen(
     val hideLyricsPreview by AppSettings.hideLyricsPreview.collectAsStateWithLifecycle()
     val lyricsSources by AppSettings.lyricsSources.collectAsStateWithLifecycle()
     val translationLanguage by AppSettings.translationLanguage.collectAsStateWithLifecycle()
+    val geminiApiKey by AppSettings.geminiApiKey.collectAsStateWithLifecycle()
+    val geminiModel by AppSettings.geminiModel.collectAsStateWithLifecycle()
+    val translationProvider by AppSettings.translationProvider.collectAsStateWithLifecycle()
     val theme by AppSettings.themeMode.collectAsStateWithLifecycle()
     val appFont by AppSettings.appFont.collectAsStateWithLifecycle()
     val sessionId by AppSettings.audioSessionId.collectAsStateWithLifecycle()
@@ -445,6 +450,7 @@ fun SettingsScreen(
         }
     }
     var showListenBrainzTokenDialog by remember { mutableStateOf(false) }
+    var showGeminiKeyDialog by remember { mutableStateOf(false) }
 
     val version = remember(context) {
         runCatching {
@@ -1671,6 +1677,22 @@ fun SettingsScreen(
                         onClick = onTranslationLanguage,
                     )
                 }
+                val geminiTitle = stringResource(R.string.translation_provider)
+                row(geminiTitle, "lyrics", "translate", "gemini", "api", "key") {
+                    SettingsRow(
+                        icon = SfIcons.AutoAwesome,
+                        title = geminiTitle,
+                        subtitle = when (translationProvider) {
+                            LyricsTranslation.Provider.GOOGLE ->
+                                stringResource(R.string.gemini_translation_subtitle_off)
+                            LyricsTranslation.Provider.GEMINI ->
+                                stringResource(R.string.gemini_translation_subtitle_on, geminiModel)
+                            LyricsTranslation.Provider.CUSTOM -> "Custom"
+                        },
+                        trailing = { Chevron() },
+                        onClick = { showGeminiKeyDialog = true },
+                    )
+                }
             }
         }
 
@@ -2574,6 +2596,78 @@ fun SettingsScreen(
             },
             dismissButton = {
                 TextButton(onClick = { showListenBrainzTokenDialog = false }) {
+                    Text(stringResource(R.string.cancel))
+                }
+            },
+        )
+    }
+
+    if (showGeminiKeyDialog) {
+        var keyInput by remember { mutableStateOf(geminiApiKey) }
+        var modelInput by remember { mutableStateOf(geminiModel) }
+        var providerInput by remember { mutableStateOf(translationProvider) }
+        AlertDialog(
+            onDismissRequest = { showGeminiKeyDialog = false },
+            title = { Text(stringResource(R.string.gemini_translation)) },
+            text = {
+                Column {
+                    Text(stringResource(R.string.gemini_translation_description))
+                    Spacer(Modifier.height(8.dp))
+                    Row {
+                        TextButton(onClick = { providerInput = LyricsTranslation.Provider.GOOGLE }) {
+                            Text(if (providerInput == LyricsTranslation.Provider.GOOGLE) "✓ Google" else "Google")
+                        }
+                        TextButton(onClick = { providerInput = LyricsTranslation.Provider.GEMINI }) {
+                            Text(if (providerInput == LyricsTranslation.Provider.GEMINI) "✓ Gemini" else "Gemini")
+                        }
+                        TextButton(onClick = { providerInput = LyricsTranslation.Provider.CUSTOM }) {
+                            Text(if (providerInput == LyricsTranslation.Provider.CUSTOM) "✓ Custom" else "Custom")
+                        }
+                    }
+                    Spacer(Modifier.height(4.dp))
+                    OutlinedTextField(
+                        value = keyInput,
+                        onValueChange = { keyInput = it },
+                        label = { Text(stringResource(R.string.gemini_api_key)) },
+                        singleLine = true,
+                        visualTransformation = PasswordVisualTransformation(),
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    Spacer(Modifier.height(8.dp))
+                    Row {
+                        TextButton(onClick = { modelInput = LyricsTranslation.GEMINI_MODEL_FLASH_LITE }) {
+                            Text(
+                                if (modelInput == LyricsTranslation.GEMINI_MODEL_FLASH_LITE) {
+                                    "✓ 3.5 Flash-Lite"
+                                } else {
+                                    "3.5 Flash-Lite"
+                                },
+                            )
+                        }
+                        TextButton(onClick = { modelInput = LyricsTranslation.GEMINI_MODEL_FLASH }) {
+                            Text(
+                                if (modelInput == LyricsTranslation.GEMINI_MODEL_FLASH) {
+                                    "✓ 3.8 Flash"
+                                } else {
+                                    "3.8 Flash"
+                                },
+                            )
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    AppSettings.setGeminiApiKey(keyInput)
+                    AppSettings.setGeminiModel(modelInput)
+                    AppSettings.setTranslationProvider(providerInput)
+                    showGeminiKeyDialog = false
+                }) {
+                    Text(stringResource(R.string.save))
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showGeminiKeyDialog = false }) {
                     Text(stringResource(R.string.cancel))
                 }
             },

@@ -249,10 +249,12 @@ fun SearchScreen(
             // The same selector as the sources above it and a folder's tabs, so
             // the app has one look for "pick one of these".
             if (results != null && !suggesting && !searchingLibrary && !searchingAddons) {
+                // slim-lyrics: Songs/Videos only (no Albums/Artists/Playlists/Library).
+                val slimFilters = listOf(SearchFilter.SONGS, SearchFilter.VIDEOS)
                 PillSegmentedControl(
-                    options = SearchFilter.entries.map { it.label },
-                    selectedIndex = filter.ordinal,
-                    onSelect = { onFilterChange(SearchFilter.entries[it]) },
+                    options = slimFilters.map { it.label },
+                    selectedIndex = slimFilters.indexOf(filter).coerceAtLeast(0),
+                    onSelect = { onFilterChange(slimFilters[it]) },
                     modifier = Modifier.padding(start = PAGE_GUTTER, end = PAGE_GUTTER, bottom = 6.dp),
                 )
             }

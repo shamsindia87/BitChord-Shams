@@ -12,8 +12,8 @@ import com.music.bitchord.ui.player.exportSize
 import com.music.bitchord.ui.player.kineticChunks
 import com.music.bitchord.ui.player.shareChunks
 import org.junit.Assert.assertFalse
-import com.music.bitchord.ui.player.ShareAnimation
-import com.music.bitchord.ui.player.ShareIntro
+import com.music.bitchord.ui.player.KineticScene
+import com.music.bitchord.ui.player.kineticInk
 import com.music.bitchord.ui.player.fitScaleFactor
 import com.music.bitchord.ui.player.introProgress
 import com.music.bitchord.ui.player.kineticColours
@@ -36,14 +36,12 @@ class LyricsShareStylesTest {
         assertEquals(listOf("one", "two", "three"), chunks.flatten().map { it.text })
     }
 
-    @Test fun animationOrIntroMeansOneLinePerCard() {
-        // Neither selected: standard multi-line layout.
+    @Test fun kineticOnlyOneLinePerCard() {
+        // Animation/intro live only in Kinetic; other styles stay standard.
         assertFalse(ShareStyleOptions().oneLinePerCard)
-        // Any of the 16 background animations, or any intro, selects it.
-        assertTrue(ShareStyleOptions(animation = ShareAnimation.NIGHT_BIRDS).oneLinePerCard)
-        assertTrue(ShareStyleOptions(animation = ShareAnimation.VINYL).oneLinePerCard)
-        assertTrue(ShareStyleOptions(introSeconds = 1).oneLinePerCard)
-        assertTrue(ShareStyleOptions(introSeconds = 10, introType = ShareIntro.TITLE_CARD).oneLinePerCard)
+        assertFalse(ShareStyleOptions(style = ShareStyle.LANDSCAPE, introSeconds = 10).oneLinePerCard)
+        assertTrue(ShareStyleOptions(style = ShareStyle.KINETIC).oneLinePerCard)
+        assertTrue(ShareStyleOptions(style = ShareStyle.KINETIC, kineticScene = KineticScene.GLASS_ORB).oneLinePerCard)
     }
 
     @Test fun oneLineChunksKeepBengaliWithItsLine() {
@@ -127,7 +125,7 @@ class LyricsShareStylesTest {
         assertEquals(0L, translationOnly[0].startMs)
     }
 
-    @Test fun introAllStylesDuration() {
+    @Test fun introDuration() {
         assertEquals(1f, introProgress(20_000L, 0, 15_000L))
         assertEquals(0f, introProgress(20_000L, 10, 10_000L))
         assertEquals(0.5f, introProgress(20_000L, 10, 15_000L), 0.001f)
@@ -145,12 +143,16 @@ class LyricsShareStylesTest {
         assertEquals(0.5f, subRevealFraction(1000L, 3000L, emptyList(), 2000L), 0.001f)
     }
 
-    @Test fun fitAndAnimationCount() {
+    @Test fun fitAndKineticScenes() {
         assertEquals(1f, fitScaleFactor(100f, 200f))
         assertEquals(0.5f, fitScaleFactor(400f, 200f), 0.001f)
-        // Off + 16 animations.
-        assertEquals(17, ShareAnimation.entries.size)
-        assertEquals(10, ShareIntro.entries.size)
-        assertEquals(ShareIntro.STAR_ZOOM, ShareStyleOptions().introType)
+        // Six kinetic scenes, star main/default.
+        assertEquals(6, KineticScene.entries.size)
+        assertEquals(KineticScene.STAR, ShareStyleOptions().kineticScene)
+        // Ink contrasts the scene even when the pair would not.
+        val cream = 0xFFF3E9D2.toInt(); val darkRed = 0xFF7A1220.toInt()
+        assertEquals(darkRed, kineticInk(KineticScene.STAR, cream, darkRed))
+        assertEquals(cream, kineticInk(KineticScene.GLASS_ORB, cream, darkRed))
+        assertEquals(darkRed, kineticInk(KineticScene.PINK_SKY, cream, darkRed))
     }
 }

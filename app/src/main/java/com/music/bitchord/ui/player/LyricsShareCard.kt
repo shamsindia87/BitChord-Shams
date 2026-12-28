@@ -407,7 +407,14 @@ internal class LyricsCardPainter internal constructor(
                 cachedCanvasTarget = bitmap
             }
         }
-        drawOn(canvas, positionMs)
+        if (bitmap.width != width || bitmap.height != height) {
+            canvas.save()
+            canvas.scale(bitmap.width / width.toFloat(), bitmap.height / height.toFloat())
+            drawOn(canvas, positionMs)
+            canvas.restore()
+        } else {
+            drawOn(canvas, positionMs)
+        }
         return bitmap
     }
 

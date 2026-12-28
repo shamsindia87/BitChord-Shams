@@ -1283,9 +1283,12 @@ private fun BitChordApp(
     val lyricsSources by AppSettings.lyricsSources.collectAsStateWithLifecycle()
     val lyricsSourceOrder by AppSettings.lyricsSourceOrder.collectAsStateWithLifecycle()
     val prioritizeSyllableSync by AppSettings.prioritizeSyllableSync.collectAsStateWithLifecycle()
+    // Saving custom lyrics/translation bumps this; without it in the keys the
+    // effect never re-ran and the fetched sheet stayed on screen.
+    val customLyricsVersion by AppSettings.customLyricsVersion.collectAsStateWithLifecycle()
     LaunchedEffect(
         player.song?.videoId, player.durationMs, syncedLyricsEnabled, lyricsSources,
-        lyricsSourceOrder, prioritizeSyllableSync,
+        lyricsSourceOrder, prioritizeSyllableSync, customLyricsVersion,
     ) {
         player.song?.let {
             viewModel.loadLyrics(

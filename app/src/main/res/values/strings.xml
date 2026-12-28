@@ -878,6 +878,21 @@
     <string name="lyrics_share_quality_max">Max</string>
     <string name="about">About</string>
     <string name="modified_by_shams" translatable="false">Modified by Shams</string>
+    <string name="lyrics_share_style_retro">Retro phone</string>
+    <string name="lyrics_share_style_landscape_minimal">Landscape minimal</string>
+    <string name="lyrics_share_style_notebook">Notebook</string>
+    <string name="lyrics_share_style_mono_flash">Mono flash</string>
+    <string name="lyrics_share_intro">Intro animation before lyrics</string>
+    <string name="lyrics_share_text_size">Text size</string>
+    <string name="lyrics_share_translation">Show translation</string>
+    <string name="lyrics_share_content_both">Lyrics + Translation</string>
+    <string name="lyrics_share_content_lyrics">Lyrics only</string>
+    <string name="lyrics_share_content_translation">Translation only</string>
+    <string name="lyrics_share_translation_size">Translation size</string>
+    <string name="lyrics_share_anim_speed">Animation speed</string>
+    <string name="lyrics_share_audio_fade">Audio fade in/out</string>
+    <string name="lyrics_share_preset_save">Save preset</string>
+    <string name="lyrics_share_preset_apply">Apply preset</string>
     <string name="lyrics_share_pages">%1$d cards — the video shows each in turn</string>
     <string name="listening_shape">Your listening pattern</string>
     <string name="member_since">Member since</string>

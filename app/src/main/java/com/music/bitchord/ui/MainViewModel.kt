@@ -458,6 +458,17 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             ?.lyrics?.takeIf { it.isNotBlank() }
             ?.let { com.music.bitchord.data.lyrics.CustomLyrics.parse(it) }
             ?.takeIf { it.isNotEmpty() }
+            ?.let { parsed ->
+                // Plain pasted lines carry no stamps (all at 0): spread them
+                // over the track so the player/share can follow them in order
+                // instead of every line claiming the first moment.
+                if (parsed.size > 1 && parsed.all { it.timeMs == 0L } && durationMs > 0L) {
+                    val step = durationMs / parsed.size
+                    parsed.mapIndexed { i, line ->
+                        line.copy(timeMs = i * step, sungUntilMs = (i + 1) * step)
+                    }
+                } else parsed
+            }
         if (customLyrics != null) {
             _lyrics.value = customLyrics
             _lyricsSource.value = null

@@ -3,6 +3,8 @@ package com.music.bitchord
 import com.music.bitchord.ui.player.LyricsShareLine
 import com.music.bitchord.ui.player.ShareAspect
 import com.music.bitchord.ui.player.ShareColours
+import com.music.bitchord.ui.player.ShareContent
+import com.music.bitchord.ui.player.shareContentLines
 import com.music.bitchord.ui.player.ShareStyle
 import com.music.bitchord.ui.player.ShareStyleOptions
 import com.music.bitchord.ui.player.exportBitrate
@@ -55,5 +57,42 @@ class LyricsShareStylesTest {
         assertEquals(ShareAspect.PORTRAIT, ShareStyleOptions(style = ShareStyle.MV_WINDOW, aspect = ShareAspect.LANDSCAPE).frame)
         assertEquals("BitChord", ShareStyleOptions().credit)
         assertEquals("Shams", ShareStyleOptions(customName = " Shams ").credit)
+    }
+
+    @Test fun kineticDefaultsSquareAndNewStyleFrames() {
+        // Kinetic fills the frame, 1:1 type by default; aspect choice kept.
+        assertEquals(
+            ShareAspect.SQUARE,
+            ShareStyleOptions(style = ShareStyle.KINETIC, aspect = ShareAspect.SQUARE).frame,
+        )
+        assertEquals(
+            ShareAspect.PORTRAIT,
+            ShareStyleOptions(style = ShareStyle.KINETIC, aspect = ShareAspect.PORTRAIT).frame,
+        )
+        assertEquals(ShareAspect.LANDSCAPE, ShareStyleOptions(style = ShareStyle.LANDSCAPE_MINIMAL).frame)
+        assertEquals(ShareAspect.PORTRAIT, ShareStyleOptions(style = ShareStyle.RETRO, aspect = ShareAspect.LANDSCAPE).frame)
+        assertEquals(ShareAspect.SQUARE, ShareStyleOptions(style = ShareStyle.NOTEBOOK, aspect = ShareAspect.SQUARE).frame)
+        assertEquals(ShareAspect.SQUARE, ShareStyleOptions(style = ShareStyle.MONO_FLASH, aspect = ShareAspect.SQUARE).frame)
+    }
+
+    @Test fun manyColoursAndFonts() {
+        assertTrue(ShareColours.entries.size >= 18)
+        assertTrue(com.music.bitchord.ui.player.ShareFont.entries.size >= 9)
+    }
+
+    @Test fun contentSelection() {
+        val lines = listOf(
+            LyricsShareLine(text = "Hello", subText = "হ্যালো", startMs = 0L, endMs = 1000L),
+            LyricsShareLine(text = "No sub", subText = null, startMs = 1000L, endMs = 2000L),
+        )
+        assertEquals(lines, shareContentLines(lines, ShareContent.LYRICS_TRANSLATION))
+        val lyricsOnly = shareContentLines(lines, ShareContent.LYRICS_ONLY)
+        assertEquals(listOf("Hello", "No sub"), lyricsOnly.map { it.text })
+        assertTrue(lyricsOnly.all { it.subText == null })
+        val translationOnly = shareContentLines(lines, ShareContent.TRANSLATION_ONLY)
+        // Bengali becomes the main line; a line without translation keeps its original.
+        assertEquals(listOf("হ্যালো", "No sub"), translationOnly.map { it.text })
+        assertTrue(translationOnly.all { it.subText == null })
+        assertEquals(0L, translationOnly[0].startMs)
     }
 }

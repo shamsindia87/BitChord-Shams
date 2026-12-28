@@ -81,6 +81,12 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Slider
+import androidx.compose.material.icons.rounded.Pause
+import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.runtime.mutableFloatStateOf
 
 /**
  * The picked lines, drawn, with the two things you can do to the picture.
@@ -137,6 +143,14 @@ internal fun AndroidLyricsShareSheet(
     var tier by remember(request) { mutableStateOf(1080) }
     var fps by remember(request) { mutableStateOf(30) }
     var quality by remember(request) { mutableStateOf(1) }
+    var textScale by remember(request) { mutableFloatStateOf(1f) }
+    var showTranslation by remember(request) { mutableStateOf(true) }
+    var content by remember(request) { mutableStateOf(ShareContent.LYRICS_TRANSLATION) }
+    var translationScale by remember(request) { mutableFloatStateOf(1f) }
+    var animSpeed by remember(request) { mutableFloatStateOf(1f) }
+    var introSeconds by remember(request) { mutableStateOf(0) }
+    var fadeSeconds by remember(request) { mutableStateOf(0) }
+    val savedPreset by AppSettings.lyricsSharePreset.collectAsStateWithLifecycle()
     var uploadedVideo by remember(request) { mutableStateOf<Uri?>(null) }
     var backgroundImage by remember(request) { mutableStateOf<Uri?>(null) }
     val savedName by AppSettings.lyricsShareName.collectAsStateWithLifecycle()
@@ -151,6 +165,9 @@ internal fun AndroidLyricsShareSheet(
         style = style, pattern = pattern, font = shareFont, colours = colours,
         aspect = aspect, customName = customName, showLogo = showLogo,
         uploadedVideo = uploadedVideo, backgroundImage = backgroundImage,
+        textScale = textScale, showTranslation = showTranslation, content = content,
+        translationScale = translationScale, animSpeed = animSpeed,
+        introSeconds = if (style == ShareStyle.KINETIC) introSeconds else 0,
     )
     // Video — the song, the words sweeping with it, on the gradient or a
     // Canvas — or Image: the still card, every line lit white. Image has no
@@ -162,7 +179,9 @@ internal fun AndroidLyricsShareSheet(
     }
     // Synced lines carry where they are sung: the share becomes a video of
     // that stretch of the song, each line lighting up as the vocal reaches it.
-    val timeline = remember(request) { shareTimeline(request.lines) }
+    val timeline = remember(request, style, introSeconds) {
+        shareTimeline(request.lines, if (style == ShareStyle.KINETIC) introSeconds * 1000L else 0L)
+    }
     // Nothing would move in a video with no vocal to follow and no clip.
     val videoPossible = timeline != null || clips.isNotEmpty()
     val isVideo = asVideo && (clip != null || timeline != null)
@@ -182,7 +201,8 @@ internal fun AndroidLyricsShareSheet(
         runCatching {
             val paint: SharePainter = if (style == ShareStyle.CLASSIC) {
                 lyricsCardPainter(
-                    context, request, story, showLogo, transparent = clip != null,
+                    context, request.copy(lines = shareContentLines(request.lines, content)),
+                    story, showLogo, transparent = clip != null,
                     creditName = customName.trim().ifBlank { "BitChord" },
                 )
             } else {
@@ -198,7 +218,7 @@ internal fun AndroidLyricsShareSheet(
     var exportProgress by remember(request) { mutableStateOf<Int?>(null) }
     var exported by remember(request) { mutableStateOf<Pair<Any, File>?>(null) }
     suspend fun videoFile(): File? {
-        val look = listOf(clip, story, showLogo, styleOptions, tier, fps, quality)
+        val look = listOf(clip, story, showLogo, styleOptions, tier, fps, quality, fadeSeconds)
         exported?.takeIf { it.first == look && it.second.exists() }?.let { return it.second }
         exporting = true
         exportProgress = 0
@@ -207,7 +227,8 @@ internal fun AndroidLyricsShareSheet(
             // so the card it is handed is always the bare one.
             val overlay: SharePainter = if (style == ShareStyle.CLASSIC) {
                 lyricsCardPainter(
-                    context, request, story, showLogo, transparent = true,
+                    context, request.copy(lines = shareContentLines(request.lines, content)),
+                    story, showLogo, transparent = true,
                     creditName = customName.trim().ifBlank { "BitChord" },
                 )
             } else {
@@ -216,6 +237,8 @@ internal fun AndroidLyricsShareSheet(
             exportLyricsVideo(
                 context, request, clip, overlay, portrait = story,
                 tier = tier, fps = fps, quality = quality,
+                preRollMs = if (style == ShareStyle.KINETIC) introSeconds * 1000L else 0L,
+                fadeMs = fadeSeconds * 1000L,
             ) { progress ->
                 exportProgress = progress
             }?.also { exported = look to it }
@@ -287,9 +310,26 @@ internal fun AndroidLyricsShareSheet(
                     stringResource(R.string.lyrics_share_style_kinetic),
                     stringResource(R.string.lyrics_share_style_mv_window),
                     stringResource(R.string.lyrics_share_style_full_card),
+                    stringResource(R.string.lyrics_share_style_retro),
+                    stringResource(R.string.lyrics_share_style_landscape_minimal),
+                    stringResource(R.string.lyrics_share_style_notebook),
+                    stringResource(R.string.lyrics_share_style_mono_flash),
                 ),
                 selected = style.ordinal,
-                onSelect = { style = ShareStyle.entries[it]; haptics.play(Haptic.Tap) },
+                onSelect = {
+                    style = ShareStyle.entries[it]
+                    if (style == ShareStyle.KINETIC) aspect = ShareAspect.SQUARE
+                    haptics.play(Haptic.Tap)
+                },
+            )
+            ChipRow(
+                labels = listOf(
+                    stringResource(R.string.lyrics_share_content_both),
+                    stringResource(R.string.lyrics_share_content_lyrics),
+                    stringResource(R.string.lyrics_share_content_translation),
+                ),
+                selected = content.ordinal,
+                onSelect = { content = ShareContent.entries[it]; haptics.play(Haptic.Tap) },
             )
             if (style != ShareStyle.CLASSIC) {
                 ChipRow(
@@ -302,16 +342,21 @@ internal fun AndroidLyricsShareSheet(
                     labels = listOf(
                         stringResource(R.string.lyrics_share_font_default), "Serif", "Sans",
                         stringResource(R.string.lyrics_share_font_handwritten),
+                        "Bold Serif", "Extra Bold", "Rounded", "Condensed", "Mono", "Pixel",
                     ),
                     selected = shareFont.ordinal,
                     onSelect = { shareFont = ShareFont.entries[it] },
                 )
                 ChipRow(
-                    labels = listOf("Cream/Red", "White/Black", "Black/Gold", "Navy", "Green", "Pink"),
+                    labels = listOf(
+                        "Cream/Red", "White/Black", "Black/Gold", "Navy", "Green", "Pink",
+                        "Maroon", "Sage", "Lavender", "Peach", "Teal/Sand", "Charcoal/Gold",
+                        "Rose", "Sky", "Butter", "Mint", "Coral", "Indigo", "Olive", "Berry",
+                    ),
                     selected = colours.ordinal,
                     onSelect = { colours = ShareColours.entries[it] },
                 )
-                if (style != ShareStyle.LANDSCAPE) {
+                if (style != ShareStyle.LANDSCAPE && style != ShareStyle.LANDSCAPE_MINIMAL) {
                     ChipRow(
                         labels = listOf("9:16", "1:1"),
                         selected = if (aspect == ShareAspect.SQUARE) 1 else 0,
@@ -333,6 +378,91 @@ internal fun AndroidLyricsShareSheet(
                         icon = Icons.Rounded.Image, accent = false, enabled = true,
                         plainFill = PlainFill, modifier = Modifier.weight(1f),
                         onClick = { imagePicker.launch("image/*") },
+                    )
+                }
+                if (style == ShareStyle.KINETIC) {
+                    Text(
+                        text = stringResource(R.string.lyrics_share_intro),
+                        style = MaterialTheme.typography.bodyMedium, color = Color.White.copy(alpha = 0.7f),
+                        modifier = Modifier.fillMaxWidth().padding(start = 4.dp),
+                    )
+                    ChipRow(
+                        labels = listOf("Off", "1s", "2s", "3s"),
+                        selected = introSeconds.coerceIn(0, 3),
+                        onSelect = { introSeconds = it },
+                    )
+                }
+                OptionSlider(stringResource(R.string.lyrics_share_text_size), textScale, 0.7f..1.4f) { textScale = it }
+                Row(
+                    modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp))
+                        .background(PlainFill)
+                        .toggleable(value = showTranslation, role = Role.Switch, onValueChange = { showTranslation = it })
+                        .padding(start = 18.dp, end = 12.dp, top = 10.dp, bottom = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        text = stringResource(R.string.lyrics_share_translation),
+                        style = MaterialTheme.typography.bodyLarge, color = Color.White,
+                        modifier = Modifier.weight(1f),
+                    )
+                    IosSwitch(checked = showTranslation, onCheckedChange = null)
+                }
+                if (showTranslation && content != ShareContent.LYRICS_ONLY) {
+                    OptionSlider(
+                        stringResource(R.string.lyrics_share_translation_size),
+                        translationScale, 0.7f..1.5f,
+                    ) { translationScale = it }
+                }
+                OptionSlider(stringResource(R.string.lyrics_share_anim_speed), animSpeed, 0.5f..2f) { animSpeed = it }
+                Text(
+                    text = stringResource(R.string.lyrics_share_audio_fade),
+                    style = MaterialTheme.typography.bodyMedium, color = Color.White.copy(alpha = 0.7f),
+                    modifier = Modifier.fillMaxWidth().padding(start = 4.dp),
+                )
+                ChipRow(
+                    labels = listOf("Off", "1s", "2s", "3s"),
+                    selected = fadeSeconds.coerceIn(0, 3),
+                    onSelect = { fadeSeconds = it },
+                )
+                Row(horizontalArrangement = Arrangement.spacedBy(12.dp), modifier = Modifier.fillMaxWidth()) {
+                    ShareAction(
+                        label = stringResource(R.string.lyrics_share_preset_save),
+                        icon = Icons.Rounded.Download, accent = false, enabled = true,
+                        plainFill = PlainFill, modifier = Modifier.weight(1f),
+                        onClick = {
+                            AppSettings.setLyricsSharePreset(
+                                listOf(
+                                    style.name, pattern.name, shareFont.name, colours.name, aspect.name,
+                                    textScale, showTranslation, translationScale, animSpeed,
+                                    introSeconds, fadeSeconds, tier, fps, quality, content.name,
+                                ).joinToString("|"),
+                            )
+                            haptics.play(Haptic.Tap)
+                        },
+                    )
+                    ShareAction(
+                        label = stringResource(R.string.lyrics_share_preset_apply),
+                        icon = Icons.Rounded.Image, accent = false, enabled = savedPreset.isNotBlank(),
+                        plainFill = PlainFill, modifier = Modifier.weight(1f),
+                        onClick = {
+                            val parts = savedPreset.split("|")
+                            runCatching {
+                                style = ShareStyle.valueOf(parts[0])
+                                pattern = SharePattern.valueOf(parts[1])
+                                shareFont = ShareFont.valueOf(parts[2])
+                                colours = ShareColours.valueOf(parts[3])
+                                aspect = ShareAspect.valueOf(parts[4])
+                                textScale = parts[5].toFloat()
+                                showTranslation = parts[6].toBoolean()
+                                translationScale = parts[7].toFloat()
+                                animSpeed = parts[8].toFloat()
+                                introSeconds = parts[9].toInt()
+                                fadeSeconds = parts[10].toInt()
+                                tier = parts[11].toInt(); fps = parts[12].toInt(); quality = parts[13].toInt()
+                                parts.getOrNull(14)?.let { content = ShareContent.valueOf(it) }
+                            }
+                            haptics.play(Haptic.Tap)
+                        },
                     )
                 }
             }
@@ -637,24 +767,65 @@ private fun CardPreview(
         Image(bitmap = card.asImageBitmap(), contentDescription = description, modifier = modifier)
         return
     }
-    var elapsedNanos by remember(painter, timeline) { mutableLongStateOf(0L) }
-    LaunchedEffect(painter, timeline) {
-        val start = withFrameNanos { it }
-        val lengthNanos = ((timeline.durationMs + PREVIEW_REST_MS).coerceAtLeast(1L)) * 1_000_000L
-        while (true) withFrameNanos { elapsedNanos = (it - start) % lengthNanos }
+    var playing by remember(painter, timeline) { mutableStateOf(true) }
+    var positionMs by remember(painter, timeline) { mutableLongStateOf(0L) }
+    val lengthMs = (timeline.durationMs + PREVIEW_REST_MS).coerceAtLeast(1L)
+    LaunchedEffect(painter, timeline, playing) {
+        if (!playing) return@LaunchedEffect
+        var last = withFrameNanos { it }
+        var lastDraw = 0L
+        while (true) {
+            withFrameNanos { now ->
+                // Preview capped at ~30fps (lag fix); export untouched.
+                if (now - lastDraw >= 33_000_000L) {
+                    positionMs = (positionMs + (now - last) / 1_000_000L) % lengthMs
+                    lastDraw = now
+                }
+                last = now
+            }
+        }
     }
     val previewBitmap = remember(painter) {
         Bitmap.createBitmap(painter.width, painter.height, Bitmap.Config.ARGB_8888)
     }
-    Canvas(modifier.semantics { contentDescription = description }) {
-        val elapsedUs = elapsedNanos / 1000L
-        val at = timeline.trackMsAt(elapsedUs)
-        painter.render(at, previewBitmap)
-        drawImage(
-            image = previewBitmap.asImageBitmap(),
-            dstSize = IntSize(size.width.roundToInt(), size.height.roundToInt()),
-            filterQuality = FilterQuality.Low,
+    Column(modifier) {
+        Canvas(
+            Modifier.fillMaxWidth().weight(1f).semantics { contentDescription = description },
+        ) {
+            val at = timeline.trackMsAt(positionMs * 1000L)
+            painter.render(at, previewBitmap)
+            drawImage(
+                image = previewBitmap.asImageBitmap(),
+                dstSize = IntSize(size.width.roundToInt(), size.height.roundToInt()),
+                filterQuality = FilterQuality.Medium,
+            )
+        }
+        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
+            IconButton(onClick = { playing = !playing }) {
+                Icon(
+                    imageVector = if (playing) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
+                    contentDescription = if (playing) "Pause preview" else "Play preview",
+                    tint = Color.White,
+                )
+            }
+            Slider(
+                value = positionMs.toFloat() / lengthMs,
+                onValueChange = { positionMs = (it * lengthMs).toLong() },
+                modifier = Modifier.weight(1f),
+            )
+        }
+    }
+}
+
+@Composable
+private fun OptionSlider(label: String, value: Float, range: ClosedFloatingPointRange<Float>, onChange: (Float) -> Unit) {
+    Column(Modifier.fillMaxWidth().padding(horizontal = 4.dp)) {
+        Text(
+            text = label,
+            style = MaterialTheme.typography.bodyMedium,
+            color = Color.White.copy(alpha = 0.7f),
         )
+        Slider(value = value, onValueChange = onChange, valueRange = range)
     }
 }
 

@@ -12,6 +12,10 @@ import android.os.Looper
 import android.provider.MediaStore
 import androidx.core.content.FileProvider
 import androidx.media3.common.C
+import androidx.media3.common.audio.AudioProcessor
+import androidx.media3.common.audio.BaseAudioProcessor
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MimeTypes
 import androidx.media3.common.PlaybackException
@@ -91,7 +95,7 @@ internal class LineWindow(val line: Int, val fromUs: Long, val toUs: Long)
  * lyrics). Lines that run on from each other share one stretch, so a verse
  * plays as one take; a skip ("(...)" on the card) cuts straight to the next.
  */
-internal fun shareTimeline(lines: List<LyricsShareLine>): ShareTimeline? {
+internal fun shareTimeline(lines: List<LyricsShareLine>, preRollMs: Long = 0L): ShareTimeline? {
     val segments = mutableListOf<Pair<Long, Long>>()
     val windows = mutableListOf<LineWindow>()
     var cursor = 0L
@@ -121,7 +125,20 @@ internal fun shareTimeline(lines: List<LyricsShareLine>): ShareTimeline? {
         windows += LineWindow(index, cursor * 1000, (cursor + end - start) * 1000)
         cursor += end - start
     }
-    return if (windows.isEmpty()) null else ShareTimeline(segments, windows, cursor)
+    if (windows.isEmpty()) return null
+    // Intro pre-roll: stretch the first segment backwards so the audio (and
+    // the intro animation) starts before the first selected line. Clamped
+    // at the track start; if the line is at 0 the intro simply holds.
+    if (preRollMs > 0 && segments.isNotEmpty()) {
+        val (firstStart, firstEnd) = segments.first()
+        val extended = maxOf(0L, firstStart - preRollMs)
+        val added = firstStart - extended
+        if (added > 0) {
+            segments[0] = extended to firstEnd
+            cursor += added
+        }
+    }
+    return ShareTimeline(segments, windows, cursor)
 }
 
 /**
@@ -154,11 +171,15 @@ internal suspend fun exportLyricsVideo(
     fps: Int = 30,
     /** Bitrate preset: 0 standard, 1 high, 2 max. */
     quality: Int = 1,
+    /** Intro pre-roll before the first line, ms (kinetic star animation). */
+    preRollMs: Long = 0L,
+    /** Audio fade in/out length, ms (0 = off). */
+    fadeMs: Long = 0L,
     onProgress: ((Int) -> Unit)? = null,
 ): File? {
     val folder = File(context.cacheDir, SHARE_FOLDER).apply { mkdirs() }
     val out = File(folder, VIDEO_FILE_NAME)
-    val timeline = shareTimeline(request.lines)
+    val timeline = shareTimeline(request.lines, preRollMs)
     // Full target resolution for the frame's aspect at the chosen tier.
     val (width, height) = exportSize(painter.width, painter.height, tier)
     val overlay = SyncedOverlay(painter, timeline, width, height)
@@ -199,7 +220,7 @@ internal suspend fun exportLyricsVideo(
                 .setFrameRate(fps)
                 .setEffects(Effects(emptyList(), listOf(fit(width, height))))
                 .build()
-            return transform(context, EditedMediaItemSequence.Builder(still).build(), audio, overlay, out, exportBitrate(tier, fps, quality), onProgress)
+            return transform(context, EditedMediaItemSequence.Builder(still).build(), audio, overlay, out, exportBitrate(tier, fps, quality), fadeMs, onProgress)
         }
         for (url in urls.orEmpty()) {
             val item = EditedMediaItem.Builder(MediaItem.fromUri(url))
@@ -215,7 +236,7 @@ internal suspend fun exportLyricsVideo(
                 val repeats = ceil(lengthMs / length.toDouble()).toInt().coerceAtLeast(1)
                 EditedMediaItemSequence.Builder(List(repeats) { item }).build()
             }
-            if (transform(context, video, audio, overlay, out, exportBitrate(tier, fps, quality), onProgress)) return true
+            if (transform(context, video, audio, overlay, out, exportBitrate(tier, fps, quality), fadeMs, onProgress)) return true
         }
         return false
     }
@@ -225,10 +246,10 @@ internal suspend fun exportLyricsVideo(
     // Encoder rejected the chosen settings (e.g. 1440p/60 on a weak device):
     // step down gracefully instead of failing the save.
     if (tier > 1080 || fps > 30 || quality > 1) {
-        return exportLyricsVideo(context, request, clip, painter, portrait, 1080, 30, 1, onProgress)
+        return exportLyricsVideo(context, request, clip, painter, portrait, 1080, 30, 1, preRollMs, fadeMs, onProgress)
     }
     if (tier > 720) {
-        return exportLyricsVideo(context, request, clip, painter, portrait, 720, 30, 0, onProgress)
+        return exportLyricsVideo(context, request, clip, painter, portrait, 720, 30, 0, preRollMs, fadeMs, onProgress)
     }
     return null
 }
@@ -269,19 +290,15 @@ private class SyncedOverlay(
     height: Int,
 ) : BitmapOverlay() {
     private val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
-    private val source = Bitmap.createBitmap(painter.width, painter.height, Bitmap.Config.ARGB_8888)
     private var drawnAt: Long? = Long.MIN_VALUE
 
     override fun getBitmap(presentationTimeUs: Long): Bitmap {
         val at = timeline?.trackMsAt(presentationTimeUs)
         if (at != drawnAt) {
-            painter.render(at, source)
-            val canvas = android.graphics.Canvas(bitmap)
-            canvas.drawBitmap(
-                source, null,
-                android.graphics.RectF(0f, 0f, bitmap.width.toFloat(), bitmap.height.toFloat()),
-                android.graphics.Paint(android.graphics.Paint.FILTER_BITMAP_FLAG),
-            )
+            // Render straight at export resolution: text (Bengali included)
+            // stays crisp at 1440p instead of being upscaled from 1080p.
+            bitmap.eraseColor(android.graphics.Color.TRANSPARENT)
+            painter.render(at, bitmap)
             drawnAt = at
         }
         return bitmap
@@ -399,6 +416,7 @@ private suspend fun transform(
     overlay: BitmapOverlay,
     out: File,
     bitrate: Int = VIDEO_BITRATE,
+    fadeMs: Long = 0L,
     onProgress: ((Int) -> Unit)? = null,
 ): Boolean {
     val sequences = mutableListOf(video)
@@ -425,8 +443,12 @@ private suspend fun transform(
     }
     // The card goes on over the whole composition, so its clock is the
     // video's own — the same however many times the cover has looped.
+    val totalMs = audio?.timeline?.durationMs ?: 0L
+    val audioEffects = if (fadeMs > 0 && audio != null && totalMs > fadeMs * 2) {
+        listOf<AudioProcessor>(FadeAudioProcessor(fadeMs, totalMs))
+    } else emptyList()
     val composition = Composition.Builder(sequences)
-        .setEffects(Effects(emptyList(), listOf(OverlayEffect(listOf(overlay)))))
+        .setEffects(Effects(audioEffects, listOf(OverlayEffect(listOf(overlay)))))
         .build()
 
     return withContext(Dispatchers.Main) {
@@ -501,6 +523,57 @@ private suspend fun transform(
                 Handler(Looper.getMainLooper()).post { transformer.cancel() }
             }
         }
+    }
+}
+
+/** Linear fade in/out over the whole composition, PCM16. */
+@androidx.annotation.OptIn(UnstableApi::class)
+private class FadeAudioProcessor(
+    private val fadeMs: Long,
+    private val totalMs: Long,
+) : BaseAudioProcessor() {
+    private var channels = 0
+    private var sampleRate = 0
+    private var framesDone = 0L
+
+    override fun onConfigure(input: AudioProcessor.AudioFormat): AudioProcessor.AudioFormat {
+        if (input.encoding != C.ENCODING_PCM_16BIT || input.channelCount < 1) {
+            return AudioProcessor.AudioFormat.NOT_SET
+        }
+        channels = input.channelCount
+        sampleRate = input.sampleRate
+        return input
+    }
+
+    override fun queueInput(inputBuffer: ByteBuffer) {
+        val bytesPerFrame = 2 * channels
+        if (bytesPerFrame == 0) return
+        val frameCount = inputBuffer.remaining() / bytesPerFrame
+        if (frameCount == 0) return
+        val out = replaceOutputBuffer(frameCount * bytesPerFrame)
+        inputBuffer.order(ByteOrder.nativeOrder())
+        out.order(ByteOrder.nativeOrder())
+        val fadeFrames = (fadeMs * sampleRate / 1000).coerceAtLeast(1)
+        val totalFrames = totalMs * sampleRate / 1000
+        repeat(frameCount) {
+            val pos = framesDone
+            val gain = when {
+                pos < fadeFrames -> pos.toFloat() / fadeFrames
+                totalFrames > 0 && pos > totalFrames - fadeFrames ->
+                    ((totalFrames - pos).toFloat() / fadeFrames).coerceIn(0f, 1f)
+                else -> 1f
+            }
+            repeat(channels) {
+                val sample = inputBuffer.short.toInt()
+                out.putShort((sample * gain).toInt().coerceIn(-32768, 32767).toShort())
+            }
+            framesDone++
+        }
+        out.flip()
+    }
+
+    override fun onReset() {
+        channels = 0; sampleRate = 0; framesDone = 0
     }
 }
 

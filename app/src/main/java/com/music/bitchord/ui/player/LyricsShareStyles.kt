@@ -46,17 +46,13 @@ internal enum class SharePattern {
 /** What text the share video shows: original, translation, or both. */
 internal enum class ShareContent { LYRICS_TRANSLATION, LYRICS_ONLY, TRANSLATION_ONLY }
 
-/** Intro animation type before the first line (duration chosen separately, 1–10s). */
-internal enum class ShareIntro {
-    STAR_ZOOM, ROSE_BLOOM, ORB_RISE, WINDOW_MOON, BIRDS_FLY_IN,
-    PETALS_BURST, VINYL_SPIN, AURORA_SWEEP, HEARTS_FLOAT, TITLE_CARD,
-}
-
-/** Background animation running behind the lyrics (Off + 16). */
-internal enum class ShareAnimation {
-    NONE, NIGHT_BIRDS, GLASS_ORB, WHITE_ROSE, PINK_SKY, PINK_ROSES, WINDOW_MOON,
-    RAIN_WINDOW, FALLING_PETALS, SNOW, FIREFLIES, OCEAN_WAVES, AURORA,
-    FLOATING_HEARTS, BUTTERFLIES, SHOOTING_STARS, VINYL,
+/**
+ * Kinetic scene: the animated backdrop + intro motif. Animation lives ONLY
+ * in Kinetic mode — every other style is untouched by it. Star is the main
+ * original; the rest follow the user's demo videos.
+ */
+internal enum class KineticScene {
+    STAR, GLASS_ORB, WINDOW_MOON, PINK_ROSES, PINK_SKY, WHITE_ROSE,
 }
 
 /** Intro progress 0..1 in the pre-roll before [firstStartMs]; 1 once lyrics start. Pure, tested. */
@@ -154,22 +150,14 @@ internal data class ShareStyleOptions(
     val translationScale: Float = 1f,
     /** Word-pop / scroll animation speed multiplier. */
     val animSpeed: Float = 1f,
-    /** Intro: seconds before the first line, all styles (0 = off, max 10). */
+    /** Kinetic only: intro seconds before the first line (0 = off, max 10). */
     val introSeconds: Int = 0,
-    /** Which intro animation plays during that pre-roll. */
-    val introType: ShareIntro = ShareIntro.STAR_ZOOM,
-    /** Background animation behind the lyrics while they play. */
-    val animation: ShareAnimation = ShareAnimation.NONE,
+    /** Kinetic only: which scene animates behind the line + in the intro. */
+    val kineticScene: KineticScene = KineticScene.STAR,
 ) {
     val credit: String get() = customName.trim().ifBlank { "BitChord" }
-    /**
-     * Animation templates show one line per card/page: whenever a background
-     * animation (the 16) or an intro (the 10 types, 1–10s) is selected, the
-     * page holds only the active line and its Bengali, and the next line
-     * turns to the next page. With neither selected, every style keeps its
-     * standard multi-line layout.
-     */
-    val oneLinePerCard: Boolean get() = animation != ShareAnimation.NONE || introSeconds > 0
+    /** Kinetic shows one line + its Bengali per card; other styles standard. */
+    val oneLinePerCard: Boolean get() = style == ShareStyle.KINETIC
     /** Landscape style is fixed 16:9; portrait styles may go square. */
     val frame: ShareAspect
         get() = when (style) {
@@ -261,7 +249,7 @@ private class StylePainter(
     private val lines = contentLines.filter { !it.isGap }
     private val chunks = shareChunks(contentLines, options.oneLinePerCard)
     override val pageCount: Int = chunks.size
-    private val timeline = shareTimeline(request.lines, options.introSeconds.coerceIn(0, 10) * 1000L)
+    private val timeline = shareTimeline(request.lines, if (options.style == ShareStyle.KINETIC) options.introSeconds.coerceIn(0, 10) * 1000L else 0L)
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.SUBPIXEL_TEXT_FLAG)
     private val retriever: MediaMetadataRetriever? = options.uploadedVideo?.let { uri ->
         runCatching {
@@ -285,18 +273,13 @@ private class StylePainter(
         val at = positionMs ?: lines.firstOrNull()?.startMs ?: 0L
         val still = positionMs == null
         val firstStart = lines.firstOrNull()?.startMs
-        // Intro in every style: star zooms, its colour fills the frame over
-        // the chosen 1–10s, then lyrics begin.
-        if (!still && firstStart != null && options.introSeconds > 0 && at < firstStart) {
-            drawIntro(canvas, introProgress(firstStart, options.introSeconds, at), at)
+        // Intro + animated scene live ONLY in Kinetic mode.
+        if (!still && options.style == ShareStyle.KINETIC && firstStart != null &&
+            options.introSeconds > 0 && at < firstStart
+        ) {
+            drawKinetic(canvas, at, still = false,
+                intro = introProgress(firstStart, options.introSeconds, at))
             return bitmap
-        }
-        // Background animation behind the lyrics: drawn first, style fills
-        // go on at reduced alpha (see fillFrame/rounded) so it shows through
-        // subtly while text is drawn last at full strength.
-        if (!still && options.animation != ShareAnimation.NONE) {
-            fillFrame(canvas, Color.BLACK)
-            drawShareAnimation(canvas, options.animation, elapsedMs(at), width, height, 1f)
         }
         when (options.style) {
             ShareStyle.LANDSCAPE -> drawLandscape(canvas, at, positionMs == null)
@@ -375,28 +358,8 @@ private class StylePainter(
         return out
     }
 
-    /** Frame fill; translucent when a background animation must show through. */
     private fun fillFrame(canvas: Canvas, color: Int) {
-        if (options.animation == ShareAnimation.NONE) canvas.drawColor(color)
-        else {
-            paint.style = Paint.Style.FILL; paint.shader = null
-            paint.color = color; paint.alpha = 218
-            canvas.drawRect(0f, 0f, width.toFloat(), height.toFloat(), paint)
-            paint.alpha = 255
-        }
-    }
-
-    private fun drawIntro(canvas: Canvas, progress: Float, at: Long) {
-        if (options.animation != ShareAnimation.NONE) {
-            // Background animation still runs under the intro.
-            canvas.drawColor(0xFF0B1026.toInt())
-            drawShareAnimation(canvas, options.animation, elapsedMs(at), width, height, 0.55f)
-        }
-        drawShareIntro(
-            canvas, options.introType, progress, width, height, options.colours,
-            request.song.title, request.song.artist, options.credit, cover,
-            overBackground = options.animation != ShareAnimation.NONE,
-        )
+        canvas.drawColor(color)
     }
 
     private fun subReveal(line: LyricsShareLine, at: Long, still: Boolean): Float =
@@ -414,7 +377,7 @@ private class StylePainter(
         alignCenter: Boolean = false,
     ): Float {
         val sub = line.subText?.takeIf { it.isNotBlank() } ?: return 0f
-        val sp = textPaint(subSize, color).apply { typeface = translationTypeface() }
+        val sp = textPaint(subSize, color).apply { typeface = translationTypeface(); setShadowLayer(subSize * 0.16f, 0f, subSize * 0.05f, 0x66000000) }
         val reveal = subReveal(line, at, still)
         val words = sub.split(' ').filter { it.isNotEmpty() }
         if (words.isEmpty()) return 0f
@@ -553,10 +516,7 @@ private class StylePainter(
 
     private fun rounded(canvas: Canvas, rect: RectF, radius: Float, color: Int, alpha: Int = 255) {
         paint.style = Paint.Style.FILL; paint.color = color; paint.shader = null
-        // Big card fills let the background animation show through subtly.
-        paint.alpha = if (options.animation != ShareAnimation.NONE && rect.width() > width * 0.5f) {
-            min(alpha, 222)
-        } else alpha
+        paint.alpha = alpha
         canvas.drawRoundRect(rect, radius, radius, paint); paint.alpha = 255
     }
 
@@ -754,15 +714,28 @@ private class StylePainter(
     }
 
     // ── 2. Kinetic card: card fills the whole frame, no outer background ──
-    private fun drawKinetic(canvas: Canvas, at: Long, still: Boolean) {
-        // Intro is handled in render() for every style.
+    private fun drawKinetic(canvas: Canvas, at: Long, still: Boolean, intro: Float? = null) {
         val chunkIndex = chunks.indexOfLast { chunk ->
             (chunk.firstOrNull()?.startMs ?: Long.MAX_VALUE) <= at
         }.coerceAtLeast(0)
         val chunk = chunks.getOrNull(chunkIndex).orEmpty()
-        val (cardColor, textColor) = kineticColours(options.colours, chunkIndex)
-        // Full-bleed card: the colour IS the frame (1:1 type by default).
-        fillFrame(canvas, cardColor)
+        val (cardColor, pairText) = kineticColours(options.colours, chunkIndex)
+        // Scene first (subtle, behind everything), lyrics last at full
+        // strength. Ink is chosen for contrast against the scene while the
+        // chosen colour pair still tints/alternates the card.
+        val textColor = kineticInk(options.kineticScene, cardColor, pairText)
+        drawKineticScene(canvas, options.kineticScene, elapsedMs(at), width, height,
+            cardColor, pairText, options.colours.accent, introE = intro?.let { eased(it) } ?: 1f)
+        if (intro != null) {
+            // Intro: motif only, credit fades in near the end, no lyrics yet.
+            if (intro > 0.55f) {
+                val cp = textPaint(34f, textColor, (200f * (intro - 0.55f) / 0.43f).roundToInt().coerceIn(0, 200))
+                    .apply { textAlign = Paint.Align.CENTER }
+                canvas.drawText(options.credit, width / 2f, height - 52f, cp)
+            }
+            drawStar(canvas, width / 2f, height - 128f, 30f, textColor)
+            return
+        }
         val card = RectF(0f, 0f, width.toFloat(), height.toFloat())
         drawStar(canvas, width / 2f, height - 128f, 30f, textColor)
         credit(canvas, width / 2f, height - 52f, 30f, textColor, Paint.Align.CENTER)
@@ -783,7 +756,7 @@ private class StylePainter(
             }
         }
         val size = (if (popWords.size <= 3) 132f else if (popWords.size <= 6) 104f else 84f) * options.textScale
-        val p = textPaint(size, textColor)
+        val p = textPaint(size, textColor).apply { setShadowLayer(size * 0.14f, 0f, size * 0.04f, if (luminance(textColor) > 0.5f) 0x88000000.toInt() else 0x55FFFFFF) }
         val maxW = width - 150f
         val rows = mutableListOf<List<PopWord>>(); var row = mutableListOf<PopWord>(); var rowW = 0f
         val space = p.measureText(" ")
@@ -803,6 +776,12 @@ private class StylePainter(
         var y = card.centerY() - (rows.size * rowH + subH) / 2
         // Auto-fit whole block (English + Bengali) inside the frame.
         val fit = fitScaleFactor(rows.size * rowH + subH, height - 280f)
+        if (options.kineticScene != KineticScene.STAR) {
+            // Soft scrim so the line + Bengali stay crisp over the scene.
+            val scrim = if (luminance(textColor) > 0.5f) Color.BLACK else Color.WHITE
+            rounded(canvas, RectF(48f, y - 34f, width - 48f, y + rows.size * rowH + subH + 30f),
+                48f, scrim, 74)
+        }
         canvas.save(); canvas.scale(fit, fit, card.centerX(), card.centerY())
         for (r in rows) {
             val totalW = r.sumOf { p.measureText(it.text).toDouble() }.toFloat() + space * (r.size - 1)
@@ -1185,172 +1164,392 @@ private class StylePainter(
     }
 }
 
-/**
- * Wraps the classic card painter so intro + background animation apply to
- * Classic too. Animation is a subtle overlay there (the classic card owns
- * its backdrop); intro replaces the frame until lyrics start.
+
+/* ── Kinetic scenes ──────────────────────────────────────────────────────
+ * Drawn carefully like the original star: gradients, soft glow, detailed
+ * shapes, kept subtle behind the lyrics (text is drawn last, full
+ * strength, with a scrim + shadow). Only Kinetic mode uses these.
  */
-internal fun decorateSharePainter(
-    delegate: SharePainter,
-    options: ShareStyleOptions,
-    firstStartMs: Long?,
-    title: String = "",
-    artist: String = "",
-): SharePainter = object : SharePainter {
-    override val width: Int = delegate.width
-    override val height: Int = delegate.height
-    override val pageCount: Int = delegate.pageCount
-    override fun render(positionMs: Long?, into: Bitmap?): Bitmap {
-        val bitmap = delegate.render(positionMs, into)
-        if (positionMs == null) return bitmap
-        val canvas = Canvas(bitmap)
-        if (bitmap.width != width || bitmap.height != height) {
-            canvas.scale(bitmap.width / width.toFloat(), bitmap.height / height.toFloat())
-        }
-        val first = firstStartMs
-        if (first != null && options.introSeconds > 0 && positionMs < first) {
-            val progress = introProgress(first, options.introSeconds, positionMs)
-            if (options.animation != ShareAnimation.NONE) {
-                canvas.drawColor(0xFF0B1026.toInt())
-                drawShareAnimation(canvas, options.animation, positionMs, width, height, 0.55f)
+
+internal fun eased(x: Float): Float = x.coerceIn(0f, 1f).let { it * it * (3f - 2f * it) }
+
+internal fun luminance(color: Int): Float =
+    (0.299f * Color.red(color) + 0.587f * Color.green(color) + 0.114f * Color.blue(color)) / 255f
+
+private fun blend(a: Int, b: Int, f: Float): Int {
+    val g = f.coerceIn(0f, 1f)
+    return Color.rgb(
+        (Color.red(a) + (Color.red(b) - Color.red(a)) * g).roundToInt(),
+        (Color.green(a) + (Color.green(b) - Color.green(a)) * g).roundToInt(),
+        (Color.blue(a) + (Color.blue(b) - Color.blue(a)) * g).roundToInt(),
+    )
+}
+
+/** Readable ink for a scene, preferring the user's colour pair. Pure, tested. */
+internal fun kineticInk(scene: KineticScene, card: Int, text: Int): Int = when (scene) {
+    KineticScene.STAR -> text
+    KineticScene.PINK_SKY ->
+        if (luminance(text) < 0.45f) text else if (luminance(card) < 0.45f) card else 0xFF5B1F3D.toInt()
+    else ->
+        if (luminance(text) > 0.55f) text else if (luminance(card) > 0.55f) card else 0xFFF6EDE2.toInt()
+}
+
+private fun hash01(i: Int, salt: Int): Float {
+    var x = (i * 374761393 + salt * 668265263)
+    x = (x xor (x shr 13)) * 1274126177
+    return ((x xor (x shr 16)) and 0xFFFF) / 65535f
+}
+
+private class ScenePen(val canvas: Canvas, val w: Float, val h: Float) {
+    val p = Paint(Paint.ANTI_ALIAS_FLAG)
+    fun fill(color: Int, alpha: Float = 1f) {
+        p.style = Paint.Style.FILL; p.color = color; p.shader = null
+        p.alpha = (255 * alpha).roundToInt().coerceIn(0, 255)
+    }
+    fun stroke(color: Int, alpha: Float, widthPx: Float) {
+        p.style = Paint.Style.STROKE; p.color = color; p.strokeWidth = widthPx; p.shader = null
+        p.alpha = (255 * alpha).roundToInt().coerceIn(0, 255)
+    }
+    fun vGradient(top: Int, bottom: Int) {
+        p.shader = LinearGradient(0f, 0f, 0f, h, top, bottom, Shader.TileMode.CLAMP)
+        p.style = Paint.Style.FILL; p.alpha = 255
+        canvas.drawRect(0f, 0f, w, h, p); p.shader = null
+    }
+    /** Soft glowing disc (radial gradient, no hard edge — never a blob). */
+    fun glow(cx: Float, cy: Float, r: Float, color: Int, alpha: Float) {
+        p.shader = android.graphics.RadialGradient(
+            cx, cy, r,
+            intArrayOf(color, color and 0x00FFFFFF),
+            floatArrayOf(0f, 1f), Shader.TileMode.CLAMP,
+        )
+        p.style = Paint.Style.FILL
+        p.alpha = (255 * alpha).roundToInt().coerceIn(0, 255)
+        canvas.drawCircle(cx, cy, r, p); p.shader = null; p.alpha = 255
+    }
+    fun sparkles(count: Int, t: Float, color: Int, salt: Int, alpha: Float = 0.8f) {
+        for (i in 0 until count) {
+            val x = hash01(i, salt) * w; val y = hash01(i, salt + 7) * h * 0.85f
+            val tw = 0.3f + 0.7f * abs(sin(t * (0.6f + hash01(i, salt + 3)) + i * 1.7f))
+            val r = 3f + hash01(i, salt + 5) * 7f
+            fill(color, alpha * tw)
+            // Four-point sparkle, not a plain dot.
+            val path = Path().apply {
+                moveTo(x, y - r); quadTo(x, y, x + r, y); quadTo(x, y, x, y + r)
+                quadTo(x, y, x - r, y); quadTo(x, y, x, y - r); close()
             }
-            drawShareIntro(
-                canvas, options.introType, progress, width, height, options.colours,
-                title, artist, options.credit, null,
-                overBackground = options.animation != ShareAnimation.NONE,
-            )
-            return bitmap
+            canvas.drawPath(path, p)
         }
-        if (options.animation != ShareAnimation.NONE) {
-            drawShareAnimation(canvas, options.animation, positionMs, width, height, 0.5f)
+    }
+    /** One detailed petal: bezier teardrop from (cx,cy) pointing [angle]. */
+    fun petal(cx: Float, cy: Float, len: Float, wid: Float, angle: Float,
+              color: Int, edge: Int, alpha: Float) {
+        canvas.save(); canvas.translate(cx, cy); canvas.rotate(angle)
+        val path = Path().apply {
+            moveTo(0f, 0f)
+            cubicTo(wid, -len * 0.35f, wid * 0.72f, -len * 0.92f, 0f, -len)
+            cubicTo(-wid * 0.72f, -len * 0.92f, -wid, -len * 0.35f, 0f, 0f)
+            close()
         }
-        return bitmap
+        p.shader = LinearGradient(0f, 0f, 0f, -len, blend(color, Color.BLACK, 0.18f), color,
+            Shader.TileMode.CLAMP)
+        p.style = Paint.Style.FILL
+        p.alpha = (255 * alpha).roundToInt().coerceIn(0, 255)
+        canvas.drawPath(path, p); p.shader = null
+        stroke(edge, alpha * 0.55f, max(1.5f, len * 0.012f))
+        canvas.drawPath(path, p)
+        // Centre vein.
+        stroke(edge, alpha * 0.35f, max(1f, len * 0.008f))
+        canvas.drawLine(0f, -len * 0.12f, 0f, -len * 0.82f, p)
+        canvas.restore()
+    }
+    fun leaf(cx: Float, cy: Float, len: Float, angle: Float, color: Int, alpha: Float) =
+        petal(cx, cy, len, len * 0.34f, angle, color, blend(color, Color.BLACK, 0.35f), alpha)
+
+    /** A proper rose: leaves behind, three petal rings, spiral heart. */
+    fun rose(cx: Float, cy: Float, r: Float, t: Float, seed: Int,
+             petalLight: Int, petalMid: Int, petalDeep: Int, alpha: Float = 1f) {
+        val sway = sin(t * 0.4f + seed) * 3f
+        for (k in 0 until 5) {
+            leaf(cx, cy, r * 1.25f, k * 72f + seed * 20f + sway,
+                blend(0xFF2E5B3A.toInt(), petalDeep, 0.25f), alpha * 0.9f)
+        }
+        val rings = listOf(
+            Triple(1.0f, 8, petalMid), Triple(0.72f, 7, petalLight), Triple(0.46f, 6, petalMid),
+        )
+        rings.forEachIndexed { ring, (scale, count, color) ->
+            for (k in 0 until count) {
+                val a = k * 360f / count + ring * 26f + seed * 13f + sway
+                val rad = Math.toRadians(a.toDouble())
+                val px = cx + (sin(rad) * r * scale * 0.34f).toFloat()
+                val py = cy - (cos(rad) * r * scale * 0.34f).toFloat()
+                petal(px, py, r * scale * 0.78f, r * scale * 0.46f, a, color, petalDeep, alpha)
+            }
+        }
+        // Spiral heart.
+        stroke(petalDeep, alpha * 0.85f, max(2f, r * 0.035f))
+        val spiral = Path()
+        var a = 0f
+        while (a < 12.6f) {
+            val rr = r * 0.20f * (a / 12.6f)
+            val x = cx + cos(a + seed) * rr; val y = cy + sin(a + seed) * rr * 0.9f
+            if (a == 0f) spiral.moveTo(x, y) else spiral.lineTo(x, y)
+            a += 0.35f
+        }
+        canvas.drawPath(spiral, p)
+        glow(cx, cy, r * 0.5f, petalLight, alpha * 0.18f)
+    }
+
+    /** Layered soft cloud with pink-lit tops and shaded belly. */
+    fun cloud(cx: Float, cy: Float, scale: Float, top: Int, belly: Int, alpha: Float) {
+        val puffs = listOf(
+            Triple(-1.5f, 0.18f, 0.62f), Triple(-0.8f, -0.22f, 0.85f),
+            Triple(0f, -0.42f, 1.0f), Triple(0.85f, -0.2f, 0.82f), Triple(1.55f, 0.16f, 0.58f),
+        )
+        for ((dx, dy, s) in puffs) {
+            glow(cx + dx * scale, cy + dy * scale, scale * s * 1.25f, belly, alpha * 0.55f)
+        }
+        for ((dx, dy, s) in puffs) {
+            glow(cx + dx * scale, cy + dy * scale - scale * 0.12f, scale * s, top, alpha * 0.85f)
+        }
+    }
+
+    /** Demo-style floral corner flourish (curls + leaves), kept in corners. */
+    fun corner(x: Float, y: Float, flipX: Float, flipY: Float, color: Int, alpha: Float, s: Float) {
+        canvas.save(); canvas.translate(x, y); canvas.scale(flipX, flipY)
+        stroke(color, alpha, s * 0.045f)
+        for (i in 0 until 3) {
+            val r = s * (0.55f - i * 0.15f)
+            canvas.drawArc(RectF(-r, -r, r, r), 20f + i * 28f, 240f, false, p)
+        }
+        leaf(s * 0.30f, s * 0.10f, s * 0.85f, 52f, color, alpha)
+        leaf(s * 0.10f, s * 0.34f, s * 0.7f, 118f, color, alpha * 0.85f)
+        leaf(s * 0.52f, s * 0.42f, s * 0.55f, 82f, color, alpha * 0.7f)
+        canvas.restore()
+    }
+    fun corners(color: Int, alpha: Float) {
+        val s = min(w, h) * 0.20f
+        corner(0f, 0f, 1f, 1f, color, alpha, s)
+        corner(w, 0f, -1f, 1f, color, alpha, s)
+        corner(0f, h, 1f, -1f, color, alpha, s)
+        corner(w, h, -1f, -1f, color, alpha, s)
+    }
+    fun fallingPetals(count: Int, t: Float, color: Int, edge: Int, salt: Int, alpha: Float) {
+        for (i in 0 until count) {
+            val x = hash01(i, salt) * w + sin(t * 0.8f + i * 1.9f) * 34f
+            val y = ((hash01(i, salt + 1) + t * 0.028f * (0.6f + hash01(i, salt + 2))) % 1.12f) * h - h * 0.06f
+            val s = 16f + hash01(i, salt + 4) * 20f
+            petal(x, y, s, s * 0.55f, (t * 36f + i * 47f) % 360f, color, edge, alpha)
+        }
     }
 }
 
-
-/**
- * Intro animations before the first line. [progress] 0..1 spans exactly the
- * chosen 1–10s, so every type stretches/compresses smoothly to that length.
- * Same painter for preview and export, all templates incl. Classic.
- */
-internal fun drawShareIntro(
-    canvas: Canvas, type: ShareIntro, progress: Float, w: Int, h: Int,
-    colours: ShareColours, title: String, artist: String, credit: String,
-    cover: Bitmap?, overBackground: Boolean,
+internal fun drawKineticScene(
+    canvas: Canvas, scene: KineticScene, tMs: Long, w: Int, h: Int,
+    card: Int, text: Int, accent: Int, introE: Float,
 ) {
+    val t = tMs / 1000f
     val wf = w.toFloat(); val hf = h.toFloat()
-    val e = progress.coerceIn(0f, 1f).let { it * it * (3f - 2f * it) }
-    val p = Paint(Paint.ANTI_ALIAS_FLAG or Paint.SUBPIXEL_TEXT_FLAG)
-    fun bg(color: Int) { if (!overBackground) canvas.drawColor(color) }
-    fun scaled(scale: Float, dy: Float = 0f, block: () -> Unit) {
-        canvas.save()
-        canvas.translate(0f, dy)
-        canvas.scale(scale, scale, wf / 2f, hf / 2f)
-        block()
-        canvas.restore()
-    }
-    // Mapped clock: motion completes exactly with the chosen duration.
-    val tMs = (e * 6000f).toLong()
-    when (type) {
-        ShareIntro.STAR_ZOOM -> {
-            bg(0xFFDCE9F5.toInt())
-            val (cardColor, textColor) = kineticColours(colours, 0)
-            drawStarPath(canvas, wf / 2f, hf / 2f, 26f + e * max(w, h) * 0.85f, cardColor, 255)
-            if (progress < 0.85f) drawStarPath(canvas, wf / 2f, hf - 120f, 30f, textColor, 255)
-        }
-        ShareIntro.ROSE_BLOOM -> {
-            bg(0xFF12060C.toInt())
-            scaled(0.55f + 0.45f * e) {
-                drawShareAnimation(canvas, ShareAnimation.WHITE_ROSE, tMs, w, h, 0.35f + 0.65f * e)
+    val pen = ScenePen(canvas, wf, hf)
+    val e = introE.coerceIn(0f, 1f)
+    when (scene) {
+        KineticScene.STAR -> {
+            // The main original: colour card, corner leaves, star intro zoom.
+            pen.vGradient(blend(card, Color.WHITE, 0.10f), blend(card, Color.BLACK, 0.14f))
+            pen.corners(text, 0.42f)
+            pen.sparkles(26, t, text, 11, 0.35f)
+            if (e < 1f) {
+                // Small star zooms until its colour fills the frame.
+                val r = 26f + e * max(wf, hf) * 0.88f
+                drawStarPath(canvas, wf / 2f, hf / 2f, r, text, 255)
+                drawStarPath(canvas, wf / 2f, hf / 2f, r * 0.82f, blend(text, card, 0.25f), 255)
             }
         }
-        ShareIntro.ORB_RISE -> {
-            bg(0xFF05070F.toInt())
-            scaled(0.8f + 0.2f * e, (1f - e) * hf * 0.38f) {
-                drawShareAnimation(canvas, ShareAnimation.GLASS_ORB, tMs, w, h, 1f)
-            }
-        }
-        ShareIntro.WINDOW_MOON -> {
-            bg(0xFF0B1026.toInt())
-            scaled(1.18f - 0.18f * e) {
-                drawShareAnimation(canvas, ShareAnimation.WINDOW_MOON, tMs, w, h, 0.4f + 0.6f * e)
-            }
-        }
-        ShareIntro.BIRDS_FLY_IN -> {
-            bg(0xFF0B1026.toInt())
-            drawShareAnimation(canvas, ShareAnimation.NIGHT_BIRDS, tMs, w, h, 0.4f + 0.6f * e)
-        }
-        ShareIntro.PETALS_BURST -> {
-            bg(0xFF2A0E18.toInt())
-            drawShareAnimation(canvas, ShareAnimation.FALLING_PETALS, tMs, w, h, 0.8f)
-            // Petals burst outward from the centre as the intro progresses.
-            for (i in 0 until 42) {
-                val a = i * 6.283f / 42f + hash01(i, 201) * 0.5f
-                val dist = e * (0.18f + hash01(i, 202) * 0.42f) * max(wf, hf)
-                val x = wf / 2f + cos(a) * dist
-                val y = hf / 2f + sin(a) * dist * 0.8f
-                p.style = Paint.Style.FILL
-                p.color = if (i % 3 == 0) 0xFFF7C6D9.toInt() else 0xFFF2A7C3.toInt()
-                p.alpha = (230f * (1f - e * 0.55f)).roundToInt().coerceIn(0, 255)
-                canvas.save(); canvas.rotate(a * 57.3f + e * 160f, x, y)
-                val s = 12f + hash01(i, 203) * 22f
-                canvas.drawOval(RectF(x - s, y - s * 0.5f, x + s, y + s * 0.5f), p)
-                canvas.restore()
-            }
-            drawStarPath(canvas, wf / 2f, hf / 2f, 24f + 30f * (1f - e), 0xFFF7C6D9.toInt(), 255)
-        }
-        ShareIntro.VINYL_SPIN -> {
-            bg(0xFF0A0A0E.toInt())
-            scaled(0.45f + 0.55f * e, (1f - e) * hf * 0.12f) {
-                drawShareAnimation(canvas, ShareAnimation.VINYL, tMs, w, h, 1f)
-            }
-        }
-        ShareIntro.AURORA_SWEEP -> {
-            bg(0xFF04101C.toInt())
+        KineticScene.GLASS_ORB -> {
+            pen.vGradient(0xFF0A1128.toInt(), 0xFF04060F.toInt())
+            pen.sparkles(64, t, 0xFFDCE8FF.toInt(), 31, 0.85f)
+            val cx = wf / 2f + sin(t * 0.32f) * 22f
+            val cy = hf * 0.40f + sin(t * 0.5f) * 20f + (1f - e) * hf * 0.30f
+            val r = min(wf, hf) * 0.295f * (0.72f + 0.28f * e)
+            pen.glow(cx, cy, r * 2.1f, 0xFF4A6FD6.toInt(), 0.34f * e)
+            // Sphere body.
+            pen.p.shader = android.graphics.RadialGradient(
+                cx - r * 0.38f, cy - r * 0.44f, r * 1.65f,
+                intArrayOf(0xEAF4FF.toInt(), 0xFF7FA6E8.toInt(), 0xFF2A3F7E.toInt(), 0xFF0D1738.toInt()),
+                floatArrayOf(0f, 0.32f, 0.72f, 1f), Shader.TileMode.CLAMP,
+            )
+            pen.p.style = Paint.Style.FILL; pen.p.alpha = (242 * e).roundToInt().coerceIn(0, 255)
+            canvas.drawCircle(cx, cy, r, pen.p); pen.p.shader = null
+            // Nebula wisps + tiny stars inside, slowly rotating.
             canvas.save()
-            canvas.clipRect(0f, 0f, wf * (0.08f + 0.92f * e), hf)
-            drawShareAnimation(canvas, ShareAnimation.AURORA, tMs, w, h, 1f)
+            canvas.clipPath(Path().apply { addCircle(cx, cy, r * 0.985f, Path.Direction.CW) })
+            for (i in 0 until 5) {
+                val a = t * 0.16f + i * 1.26f
+                pen.glow(cx + cos(a) * r * 0.44f, cy + sin(a) * r * 0.34f, r * 0.52f,
+                    if (i % 2 == 0) 0xFFB9D2FF.toInt() else 0xFFF2C6DE.toInt(), 0.30f * e)
+            }
+            pen.sparkles(22, t, Color.WHITE, 37, 0.7f * e)
+            // Bottom shade for roundness.
+            pen.glow(cx, cy + r * 0.95f, r * 1.05f, 0xFF060B22.toInt(), 0.55f * e)
+            canvas.restore()
+            // Rim + specular highlight + reflection.
+            pen.stroke(0xFFDCEBFF.toInt(), 0.75f * e, 3.5f); canvas.drawCircle(cx, cy, r, pen.p)
+            pen.glow(cx - r * 0.40f, cy - r * 0.48f, r * 0.34f, Color.WHITE, 0.95f * e)
+            pen.fill(Color.WHITE, 0.9f * e)
+            canvas.drawCircle(cx - r * 0.42f, cy - r * 0.50f, r * 0.055f, pen.p)
+            pen.glow(cx, cy + r * 1.28f, r * 0.85f, 0xFF5A7BD6.toInt(), 0.28f * e)
+            pen.corners(0xFFB9D2FF.toInt(), 0.30f * e)
+        }
+        KineticScene.WINDOW_MOON -> {
+            pen.vGradient(0xFF101A36.toInt(), 0xFF070C1E.toInt())
+            val zoom = 1.10f - 0.10f * e
+            canvas.save(); canvas.scale(zoom, zoom, wf / 2f, hf / 2f)
+            val wx = wf * 0.13f; val wy = hf * 0.055f
+            val ww = wf * 0.74f; val wh = hf * 0.89f
+            // Night sky inside the arched window.
+            val arch = Path().apply {
+                moveTo(wx, wy + wh); lineTo(wx, wy + ww * 0.5f)
+                arcTo(RectF(wx, wy, wx + ww, wy + ww), 180f, 180f)
+                lineTo(wx + ww, wy + wh); close()
+            }
+            canvas.save(); canvas.clipPath(arch)
+            pen.p.shader = LinearGradient(0f, wy, 0f, wy + wh,
+                0xFF1B2A52.toInt(), 0xFF0A1228.toInt(), Shader.TileMode.CLAMP)
+            pen.p.style = Paint.Style.FILL; pen.p.alpha = 255
+            canvas.drawRect(wx, wy, wx + ww, wy + wh, pen.p); pen.p.shader = null
+            pen.sparkles(58, t, Color.WHITE, 61, 0.9f)
+            // Crescent moon with glow, top right.
+            val mx = wx + ww * 0.72f; val my = wy + wh * 0.20f; val mr = min(wf, hf) * 0.085f
+            pen.glow(mx, my, mr * 3.2f, 0xFFF2DFA8.toInt(), 0.38f)
+            pen.fill(0xFFF8EBC2.toInt(), 0.98f); canvas.drawCircle(mx, my, mr, pen.p)
+            pen.fill(0xFF16244A.toInt(), 1f); canvas.drawCircle(mx + mr * 0.42f, my - mr * 0.30f, mr * 0.86f, pen.p)
+            // Drifting clouds.
+            for (i in 0 until 4) {
+                val cx = wx + (((hash01(i, 62) + t * 0.008f * (1f + i * 0.3f)) % 1.35f) - 0.18f) * ww
+                pen.cloud(cx, wy + wh * (0.30f + i * 0.17f), min(wf, hf) * 0.085f,
+                    0xFFC9D6F2.toInt(), 0xFF5A6E9E.toInt(), 0.42f)
+            }
+            canvas.restore()
+            // Frame, mullions, sill.
+            pen.stroke(0xFF3A2A1A.toInt(), 0.98f, 24f); canvas.drawPath(arch, pen.p)
+            pen.stroke(0xFF4A3620.toInt(), 0.95f, 13f)
+            canvas.drawLine(wf / 2f, wy + 8f, wf / 2f, wy + wh, pen.p)
+            canvas.drawLine(wx, wy + wh * 0.52f, wx + ww, wy + wh * 0.52f, pen.p)
+            pen.fill(0xFF2E2013.toInt(), 1f)
+            canvas.drawRoundRect(RectF(wx - 34f, wy + wh - 6f, wx + ww + 34f, wy + wh + 30f), 14f, 14f, pen.p)
+            // Curtains with folds, gently swaying, tied at the sides.
+            for (side in 0..1) {
+                val dir = if (side == 0) 1f else -1f
+                val baseX = if (side == 0) wx - 6f else wx + ww + 6f
+                val sway = sin(t * 0.7f + side * 2f) * 12f
+                val curtain = Path().apply {
+                    moveTo(baseX, wy - 8f)
+                    cubicTo(baseX + dir * (ww * 0.24f + sway), wy + wh * 0.30f,
+                        baseX + dir * ww * 0.10f, wy + wh * 0.62f,
+                        baseX + dir * (ww * 0.17f + sway), wy + wh + 18f)
+                    lineTo(baseX - dir * 16f, wy + wh + 18f)
+                    lineTo(baseX - dir * 16f, wy - 8f); close()
+                }
+                pen.p.shader = LinearGradient(baseX, 0f, baseX + dir * ww * 0.24f, 0f,
+                    0xFF5E1220.toInt(), 0xFF9E2A3E.toInt(), Shader.TileMode.CLAMP)
+                pen.p.style = Paint.Style.FILL; pen.p.alpha = 248
+                canvas.drawPath(curtain, pen.p); pen.p.shader = null
+                pen.stroke(0xFF3E0A14.toInt(), 0.55f, 5f)
+                for (f in 1..3) {
+                    val fx = baseX + dir * ww * 0.055f * f
+                    val fold = Path().apply {
+                        moveTo(fx, wy)
+                        cubicTo(fx + dir * (30f + sway), wy + wh * 0.35f,
+                            fx - dir * 8f, wy + wh * 0.65f, fx + dir * 22f, wy + wh)
+                    }
+                    canvas.drawPath(fold, pen.p)
+                }
+                // Tie-back band.
+                pen.fill(0xFFD9A84E.toInt(), 0.95f)
+                canvas.drawOval(RectF(
+                    min(baseX, baseX + dir * ww * 0.13f), wy + wh * 0.60f,
+                    max(baseX, baseX + dir * ww * 0.13f), wy + wh * 0.645f), pen.p)
+            }
+            // Valance across the top.
+            pen.fill(0xFF7E1B2E.toInt(), 0.98f)
+            val valance = Path().apply {
+                moveTo(wx - 22f, wy - 26f); lineTo(wx + ww + 22f, wy - 26f)
+                lineTo(wx + ww + 22f, wy + wh * 0.055f)
+                var x = wx + ww + 22f
+                while (x > wx - 22f) {
+                    quadTo(x - ww * 0.07f, wy + wh * 0.115f, x - ww * 0.14f, wy + wh * 0.055f)
+                    x -= ww * 0.14f
+                }
+                close()
+            }
+            canvas.drawPath(valance, pen.p)
             canvas.restore()
         }
-        ShareIntro.HEARTS_FLOAT -> {
-            bg(0xFF1C0812.toInt())
-            drawShareAnimation(canvas, ShareAnimation.FLOATING_HEARTS, tMs, w, h, 0.4f + 0.6f * e)
-        }
-        ShareIntro.TITLE_CARD -> {
-            bg(colours.card)
-            val alpha = (255f * min(1f, e * 1.6f)).roundToInt().coerceIn(0, 255)
-            val rise = (1f - e) * 70f
-            val size = min(wf, hf) * (0.42f + 0.08f * e)
-            if (cover != null) {
-                p.alpha = alpha
-                canvas.drawBitmap(
-                    cover, null,
-                    RectF(wf / 2f - size / 2f, hf * 0.30f - size / 2f + rise,
-                        wf / 2f + size / 2f, hf * 0.30f + size / 2f + rise), p,
-                )
-            } else {
-                drawStarPath(canvas, wf / 2f, hf * 0.30f + rise, size * 0.32f, colours.accent, alpha)
+        KineticScene.PINK_ROSES -> {
+            pen.vGradient(0xFF38101F.toInt(), 0xFF1C0812.toInt())
+            pen.glow(wf * 0.5f, hf * 0.42f, min(wf, hf) * 0.75f, 0xFF8E2A4A.toInt(), 0.30f)
+            pen.sparkles(30, t, 0xFFF7C6D9.toInt(), 71, 0.5f)
+            // Bouquet framing the corners; centre stays clear for lyrics.
+            val bloom = 0.55f + 0.45f * e
+            val spots = listOf(
+                Triple(0.10f, 0.10f, 0.150f), Triple(0.30f, 0.045f, 0.105f),
+                Triple(0.92f, 0.09f, 0.165f), Triple(0.72f, 0.04f, 0.10f),
+                Triple(0.07f, 0.90f, 0.175f), Triple(0.30f, 0.96f, 0.11f),
+                Triple(0.93f, 0.91f, 0.155f), Triple(0.70f, 0.97f, 0.105f),
+                Triple(0.045f, 0.52f, 0.095f), Triple(0.96f, 0.50f, 0.095f),
+            )
+            spots.forEachIndexed { i, (fx, fy, fr) ->
+                pen.rose(wf * fx, hf * fy + sin(t * 0.45f + i * 1.3f) * 8f,
+                    min(wf, hf) * fr * bloom, t, i + 1,
+                    0xFFF9C9DA.toInt(), 0xFFF28BB4.toInt(), 0xFFB02A5E.toInt(), 0.96f)
             }
-            p.style = Paint.Style.FILL; p.textAlign = Paint.Align.CENTER
-            p.typeface = Typeface.create(Typeface.SERIF, Typeface.BOLD)
-            p.color = colours.text; p.alpha = alpha; p.textSize = 64f
-            canvas.drawText(ellipsised(title, p, wf * 0.86f), wf / 2f, hf * 0.30f + size / 2f + 110f + rise, p)
-            p.typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.NORMAL)
-            p.textSize = 42f; p.alpha = (alpha * 0.8f).roundToInt()
-            canvas.drawText(ellipsised(artist, p, wf * 0.86f), wf / 2f, hf * 0.30f + size / 2f + 176f + rise, p)
+            pen.fallingPetals(16, t, 0xFFF7C6D9.toInt(), 0xFFD94F7E.toInt(), 81, 0.55f)
+            pen.corners(0xFFF2A7C3.toInt(), 0.35f)
+        }
+        KineticScene.PINK_SKY -> {
+            pen.p.shader = LinearGradient(0f, 0f, 0f, hf,
+                intArrayOf(0xFFF9C9DE.toInt(), 0xFFF2A7C3.toInt(), 0xFFC99BD8.toInt(), 0xFF8E7CC3.toInt()),
+                floatArrayOf(0f, 0.42f, 0.74f, 1f), Shader.TileMode.CLAMP)
+            pen.p.style = Paint.Style.FILL; pen.p.alpha = 255
+            canvas.drawRect(0f, 0f, wf, hf, pen.p); pen.p.shader = null
+            pen.glow(wf * 0.82f, hf * 0.12f, min(wf, hf) * 0.42f, 0xFFFFE9B8.toInt(), 0.75f)
+            pen.sparkles(46, t, Color.WHITE, 51, 0.85f)
+            // Clouds along top and bottom, drifting; middle kept clear.
+            val drift = (1f - e) * -wf * 0.2f
+            for (i in 0 until 6) {
+                val topBand = i % 2 == 0
+                val cx = (((hash01(i, 52) + t * 0.007f * (1f + i * 0.25f)) % 1.35f) - 0.18f) * wf + drift
+                val cy = if (topBand) hf * (0.05f + hash01(i, 53) * 0.13f)
+                         else hf * (0.84f + hash01(i, 53) * 0.12f)
+                pen.cloud(cx, cy, min(wf, hf) * (0.10f + hash01(i, 54) * 0.06f),
+                    0xFFFFF2F7.toInt(), 0xFFE88AB4.toInt(), 0.92f)
+            }
+            pen.corners(0xFFB04A7A.toInt(), 0.40f)
+        }
+        KineticScene.WHITE_ROSE -> {
+            pen.vGradient(0xFF17171C.toInt(), 0xFF050506.toInt())
+            pen.sparkles(34, t, 0xFFE8E2D2.toInt(), 91, 0.55f)
+            val cx = wf * 0.50f; val cy = hf * 0.30f
+            val r = min(wf, hf) * 0.235f * (0.55f + 0.45f * e)
+            pen.glow(cx, cy, r * 2.5f, 0xFFF2E8D2.toInt(), 0.26f * e)
+            // Curved stem with leaves down to the lower corner.
+            pen.stroke(0xFF2E5B3A.toInt(), 0.95f, 11f)
+            val stem = Path().apply {
+                moveTo(cx, cy + r * 0.7f)
+                cubicTo(cx - wf * 0.10f, hf * 0.55f, cx + wf * 0.06f, hf * 0.72f,
+                    wf * 0.24f, hf * 0.97f)
+            }
+            canvas.drawPath(stem, pen.p)
+            pen.leaf(cx - wf * 0.055f, hf * 0.58f, min(wf, hf) * 0.13f, -58f, 0xFF3E7A4C.toInt(), 0.95f)
+            pen.leaf(cx + wf * 0.045f, hf * 0.70f, min(wf, hf) * 0.11f, 62f, 0xFF356B42.toInt(), 0.95f)
+            pen.rose(cx, cy, r, t, 7, 0xFFFFFFFF.toInt(), 0xFFF1EAD9.toInt(), 0xFFB8AC92.toInt(), 0.99f)
+            // Small bud, bottom right.
+            pen.rose(wf * 0.86f, hf * 0.88f, min(wf, hf) * 0.085f * (0.55f + 0.45f * e), t, 12,
+                0xFFFFFFFF.toInt(), 0xFFF1EAD9.toInt(), 0xFFB8AC92.toInt(), 0.95f)
+            pen.fallingPetals(13, t, 0xFFFFFFFF.toInt(), 0xFFCFC4A8.toInt(), 97, 0.6f)
+            pen.corners(0xFFE8E2D2.toInt(), 0.32f)
         }
     }
-    // Credit fades in near the end of every intro (title card already has it below).
-    if (progress in 0.55f..0.98f && credit.isNotBlank()) {
-        p.style = Paint.Style.FILL; p.textAlign = Paint.Align.CENTER
-        p.typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
-        p.textSize = 34f
-        p.color = if (type == ShareIntro.TITLE_CARD || type == ShareIntro.STAR_ZOOM) colours.text else Color.WHITE
-        p.alpha = (200f * ((progress - 0.55f) / 0.43f)).roundToInt().coerceIn(0, 200)
-        canvas.drawText(credit, wf / 2f, hf - 52f, p)
-    }
-    p.alpha = 255
+    pen.p.alpha = 255; pen.p.shader = null
 }
 
 private fun drawStarPath(canvas: Canvas, cx: Float, cy: Float, radius: Float, color: Int, alpha: Int) {
@@ -1366,304 +1565,4 @@ private fun drawStarPath(canvas: Canvas, cx: Float, cy: Float, radius: Float, co
     canvas.drawPath(path, Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.FILL; this.color = color; this.alpha = alpha
     })
-}
-
-/** Deterministic pseudo-random in 0..1 from an index (stable across frames). */
-private fun hash01(i: Int, salt: Int): Float {
-    var x = (i * 374761393 + salt * 668265263)
-    x = (x xor (x shr 13)) * 1274126177
-    return ((x xor (x shr 16)) and 0xFFFF) / 65535f
-}
-
-/**
- * The 16 background animations, drawn programmatically (no assets) behind
- * the lyrics at subtle opacity. [tMs] is clip elapsed time so preview and
- * export agree; particle fields are deterministic, static shapes cheap.
- */
-internal fun drawShareAnimation(
-    canvas: Canvas, anim: ShareAnimation, tMs: Long, w: Int, h: Int, strength: Float,
-) {
-    val t = tMs / 1000f
-    val wf = w.toFloat(); val hf = h.toFloat()
-    val p = Paint(Paint.ANTI_ALIAS_FLAG)
-    fun fill(color: Int, alpha: Float) {
-        p.style = Paint.Style.FILL; p.color = color
-        p.alpha = (255 * alpha * strength).roundToInt().coerceIn(0, 255); p.shader = null
-    }
-    fun stroke(color: Int, alpha: Float, widthPx: Float) {
-        p.style = Paint.Style.STROKE; p.color = color; p.strokeWidth = widthPx
-        p.alpha = (255 * alpha * strength).roundToInt().coerceIn(0, 255); p.shader = null
-    }
-    fun stars(count: Int, color: Int, salt: Int) {
-        for (i in 0 until count) {
-            val x = hash01(i, salt) * wf; val y = hash01(i, salt + 7) * hf * 0.8f
-            val tw = 0.35f + 0.65f * abs(sin(t * (0.7f + hash01(i, salt + 3)) + i))
-            fill(color, 0.75f * tw)
-            canvas.drawCircle(x, y, 2.5f + hash01(i, salt + 5) * 4f, p)
-        }
-    }
-    fun falling(count: Int, salt: Int, speed: Float, draw: (Float, Float, Float, Int) -> Unit) {
-        for (i in 0 until count) {
-            val x0 = hash01(i, salt) * wf
-            val y = ((hash01(i, salt + 1) + t * speed * (0.5f + hash01(i, salt + 2))) % 1f) * (hf + 120f) - 60f
-            val x = x0 + sin(t * 0.9f + i * 1.7f) * 36f
-            draw(x, y, hash01(i, salt + 4), i)
-        }
-    }
-    when (anim) {
-        ShareAnimation.NONE -> Unit
-        ShareAnimation.NIGHT_BIRDS -> {
-            stars(70, Color.WHITE, 11)
-            fill(0xFFF6E7B8.toInt(), 0.9f)
-            canvas.drawCircle(wf * 0.80f, hf * 0.16f, 54f, p)
-            fill(0xFF0B1026.toInt(), 0.85f)
-            canvas.drawCircle(wf * 0.83f, hf * 0.145f, 48f, p)
-            // Branch sweeping in from the left, gently swaying.
-            stroke(0xFF1A120B.toInt(), 0.9f, 16f)
-            val sway = sin(t * 0.5f) * 8f
-            val branch = Path().apply {
-                moveTo(-20f, hf * 0.30f + sway)
-                quadTo(wf * 0.28f, hf * 0.22f + sway, wf * 0.52f, hf * 0.30f + sway)
-            }
-            canvas.drawPath(branch, p)
-            // White birds gliding across.
-            for (i in 0 until 5) {
-                val bx = ((hash01(i, 21) + t * 0.018f * (1f + i * 0.12f)) % 1.25f) * wf - wf * 0.12f
-                val by = hf * (0.14f + hash01(i, 22) * 0.3f) + sin(t * 1.4f + i * 2f) * 16f
-                val flap = sin(t * 7f + i * 1.9f) * 14f
-                stroke(Color.WHITE, 0.85f, 6f)
-                val bird = Path().apply {
-                    moveTo(bx - 34f, by + flap)
-                    quadTo(bx - 12f, by - 16f, bx, by)
-                    quadTo(bx + 12f, by - 16f, bx + 34f, by + flap)
-                }
-                canvas.drawPath(bird, p)
-            }
-        }
-        ShareAnimation.GLASS_ORB -> {
-            stars(40, 0xFFBFD4FF.toInt(), 31)
-            val cx = wf / 2 + sin(t * 0.35f) * 30f
-            val cy = hf * 0.42f + sin(t * 0.55f) * 26f
-            val r = min(wf, hf) * 0.30f
-            p.shader = android.graphics.RadialGradient(
-                cx - r * 0.35f, cy - r * 0.4f, r * 1.5f,
-                intArrayOf(0xCCFFFFFF.toInt(), 0x665A7BD6.toInt(), 0x22101A3A.toInt()),
-                floatArrayOf(0f, 0.45f, 1f), Shader.TileMode.CLAMP,
-            )
-            p.style = Paint.Style.FILL; p.alpha = (230 * strength).roundToInt()
-            canvas.drawCircle(cx, cy, r, p); p.shader = null
-            // Rotating cloud wisps inside the orb.
-            canvas.save(); canvas.clipPath(Path().apply { addCircle(cx, cy, r, Path.Direction.CW) })
-            for (i in 0 until 4) {
-                val a = t * 0.25f + i * 1.57f
-                fill(Color.WHITE, 0.20f)
-                canvas.drawOval(
-                    RectF(cx + cos(a) * r * 0.45f - r * 0.42f, cy + sin(a) * r * 0.3f - r * 0.16f,
-                        cx + cos(a) * r * 0.45f + r * 0.42f, cy + sin(a) * r * 0.3f + r * 0.16f), p,
-                )
-            }
-            canvas.restore()
-            stroke(Color.WHITE, 0.55f, 3f); canvas.drawCircle(cx, cy, r, p)
-            fill(Color.WHITE, 0.8f); canvas.drawCircle(cx - r * 0.38f, cy - r * 0.44f, r * 0.10f, p)
-        }
-        ShareAnimation.WHITE_ROSE, ShareAnimation.PINK_ROSES -> {
-            val pink = anim == ShareAnimation.PINK_ROSES
-            if (pink) {
-                fill(0xFF2A0E18.toInt(), 0.55f); canvas.drawRect(0f, 0f, wf, hf, p)
-            }
-            val roses = if (pink) 7 else 3
-            for (i in 0 until roses) {
-                val cx = wf * (0.16f + 0.68f * hash01(i, 41))
-                val cy = hf * (0.14f + 0.66f * hash01(i, 42)) + sin(t * 0.4f + i) * 10f
-                val r = min(wf, hf) * (0.10f + hash01(i, 43) * 0.10f)
-                // Petal rings spiralling inward, slowly opening.
-                for (ring in 5 downTo 1) {
-                    val rr = r * ring / 5f
-                    val petals = 5 + ring
-                    for (k in 0 until petals) {
-                        val a = k * 6.283f / petals + ring * 0.7f + sin(t * 0.3f + i) * 0.05f
-                        fill(
-                            if (pink) 0xFFF2A7C3.toInt() else Color.WHITE,
-                            0.16f + 0.10f * (6 - ring),
-                        )
-                        canvas.drawCircle(cx + cos(a) * rr * 0.55f, cy + sin(a) * rr * 0.55f, rr * 0.52f, p)
-                    }
-                }
-                fill(if (pink) 0xFFD94F7E.toInt() else 0xFFE8E2D2.toInt(), 0.8f)
-                canvas.drawCircle(cx, cy, r * 0.16f, p)
-            }
-            falling(18, 45, 0.03f) { x, y, s, _ ->
-                fill(if (pink) 0xFFF7C6D9.toInt() else Color.WHITE, 0.5f)
-                canvas.save(); canvas.rotate(t * 40f + s * 360f, x, y)
-                canvas.drawOval(RectF(x - 14f, y - 7f, x + 14f, y + 7f), p); canvas.restore()
-            }
-        }
-        ShareAnimation.PINK_SKY -> {
-            p.shader = LinearGradient(0f, 0f, 0f, hf, 0xFFF6B8D0.toInt(), 0xFF7E5AA7.toInt(), Shader.TileMode.CLAMP)
-            p.style = Paint.Style.FILL; p.alpha = (200 * strength).roundToInt()
-            canvas.drawRect(0f, 0f, wf, hf, p); p.shader = null
-            stars(50, Color.WHITE, 51)
-            for (i in 0 until 7) {
-                val cx = ((hash01(i, 52) + t * 0.008f * (1f + i * 0.2f)) % 1.3f) * wf - wf * 0.15f
-                val cy = hf * (0.12f + hash01(i, 53) * 0.7f)
-                fill(Color.WHITE, 0.35f)
-                for (k in 0 until 4) {
-                    canvas.drawCircle(cx + (k - 1.5f) * 62f, cy + sin(k * 2.1f) * 16f, 58f - abs(k - 1.5f) * 12f, p)
-                }
-            }
-        }
-        ShareAnimation.WINDOW_MOON -> {
-            stars(60, Color.WHITE, 61)
-            fill(0xFFF6E7B8.toInt(), 0.95f)
-            canvas.drawCircle(wf * 0.72f, hf * 0.22f, 62f, p)
-            for (i in 0 until 4) {
-                val cx = ((hash01(i, 62) + t * 0.010f) % 1.3f) * wf - wf * 0.15f
-                fill(0xFFD8DEEE.toInt(), 0.30f)
-                canvas.drawOval(RectF(cx - 150f, hf * (0.18f + i * 0.16f), cx + 150f, hf * (0.18f + i * 0.16f) + 64f), p)
-            }
-            // Window frame + swaying curtains.
-            stroke(0xFF241A12.toInt(), 0.95f, 26f)
-            canvas.drawRect(wf * 0.10f, hf * 0.07f, wf * 0.90f, hf * 0.93f, p)
-            canvas.drawLine(wf / 2, hf * 0.07f, wf / 2, hf * 0.93f, p)
-            canvas.drawLine(wf * 0.10f, hf * 0.50f, wf * 0.90f, hf * 0.50f, p)
-            for (side in 0..1) {
-                val baseX = if (side == 0) wf * 0.10f else wf * 0.90f
-                val dir = if (side == 0) 1f else -1f
-                val sway = sin(t * 0.8f + side) * 14f
-                fill(0xFF8E2A3C.toInt(), 0.75f)
-                val curtain = Path().apply {
-                    moveTo(baseX, hf * 0.07f)
-                    quadTo(baseX + dir * (120f + sway), hf * 0.45f, baseX + dir * 70f, hf * 0.93f)
-                    lineTo(baseX, hf * 0.93f); close()
-                }
-                canvas.drawPath(curtain, p)
-            }
-        }
-        ShareAnimation.RAIN_WINDOW -> {
-            fill(0xFF16202E.toInt(), 0.6f); canvas.drawRect(0f, 0f, wf, hf, p)
-            for (i in 0 until 90) {
-                val x = hash01(i, 71) * wf
-                val y = ((hash01(i, 72) + t * 0.55f * (0.6f + hash01(i, 73))) % 1f) * hf
-                stroke(0xFFBFD8EE.toInt(), 0.5f, 3f)
-                canvas.drawLine(x, y, x - 8f, y + 44f, p)
-            }
-            for (i in 0 until 26) { // droplets clinging, sliding slowly
-                val x = hash01(i, 74) * wf
-                val y = ((hash01(i, 75) + t * 0.02f * (0.4f + hash01(i, 76))) % 1f) * hf
-                fill(0xFFDDEBF7.toInt(), 0.55f); canvas.drawCircle(x, y, 5f + hash01(i, 77) * 6f, p)
-            }
-        }
-        ShareAnimation.FALLING_PETALS -> falling(34, 81, 0.045f) { x, y, s, i ->
-            fill(if (i % 3 == 0) 0xFFF7C6D9.toInt() else 0xFFF2A7C3.toInt(), 0.65f)
-            canvas.save(); canvas.rotate(t * (30f + s * 60f) + i * 40f, x, y)
-            canvas.drawOval(RectF(x - 20f, y - 10f, x + 20f, y + 10f), p); canvas.restore()
-        }
-        ShareAnimation.SNOW -> falling(90, 91, 0.035f) { x, y, s, _ ->
-            fill(Color.WHITE, 0.75f); canvas.drawCircle(x, y, 3f + s * 6f, p)
-        }
-        ShareAnimation.FIREFLIES -> {
-            for (i in 0 until 42) {
-                val x = wf * hash01(i, 101) + sin(t * (0.3f + hash01(i, 102) * 0.5f) + i * 2.3f) * 70f
-                val y = hf * hash01(i, 103) + cos(t * (0.25f + hash01(i, 104) * 0.4f) + i * 1.7f) * 60f
-                val glow = 0.25f + 0.75f * abs(sin(t * (0.8f + hash01(i, 105)) + i * 3f))
-                fill(0xFFFFE58A.toInt(), 0.22f * glow); canvas.drawCircle(x, y, 22f, p)
-                fill(0xFFFFF3B0.toInt(), 0.9f * glow); canvas.drawCircle(x, y, 5f, p)
-            }
-        }
-        ShareAnimation.OCEAN_WAVES -> {
-            for (row in 0 until 6) {
-                val baseY = hf * (0.55f + row * 0.085f)
-                stroke(0xFF7FC8E8.toInt(), 0.28f + row * 0.08f, 7f)
-                val path = Path(); var x = -20f
-                while (x <= wf + 20f) {
-                    val y = baseY + sin(x / wf * 9.4f + t * (0.8f + row * 0.15f) + row) * 22f
-                    if (x == -20f) path.moveTo(x, y) else path.lineTo(x, y)
-                    x += 26f
-                }
-                canvas.drawPath(path, p)
-            }
-            fill(0xFFF6E7B8.toInt(), 0.85f); canvas.drawCircle(wf * 0.78f, hf * 0.18f, 48f, p)
-            stars(36, Color.WHITE, 111)
-        }
-        ShareAnimation.AURORA -> {
-            stars(70, Color.WHITE, 121)
-            val cols = intArrayOf(0xFF3FE0A8.toInt(), 0xFF3FA8E0.toInt(), 0xFF9A5AE0.toInt())
-            for (band in 0 until 3) {
-                fill(cols[band], 0.20f)
-                val path = Path(); var x = -20f
-                while (x <= wf + 20f) {
-                    val y = hf * (0.16f + band * 0.13f) + sin(x / wf * 6.28f + t * 0.35f + band * 1.4f) * hf * 0.05f
-                    if (x == -20f) path.moveTo(x, y) else path.lineTo(x, y)
-                    x += 26f
-                }
-                var xr = wf + 20f
-                while (xr >= -20f) {
-                    val y = hf * (0.30f + band * 0.13f) + sin(xr / wf * 6.28f + t * 0.35f + band * 1.4f) * hf * 0.05f
-                    path.lineTo(xr, y); xr -= 26f
-                }
-                path.close(); canvas.drawPath(path, p)
-            }
-        }
-        ShareAnimation.FLOATING_HEARTS -> {
-            for (i in 0 until 26) {
-                val x = wf * hash01(i, 131) + sin(t * 0.7f + i * 2f) * 30f
-                val y = hf - ((hash01(i, 132) + t * 0.035f * (0.6f + hash01(i, 133))) % 1.15f) * hf
-                val s = 14f + hash01(i, 134) * 26f
-                fill(if (i % 3 == 0) 0xFFF2A7C3.toInt() else 0xFFE85A7E.toInt(), 0.55f)
-                val heart = Path().apply {
-                    moveTo(x, y + s * 0.9f)
-                    cubicTo(x - s * 1.3f, y, x - s * 0.6f, y - s, x, y - s * 0.25f)
-                    cubicTo(x + s * 0.6f, y - s, x + s * 1.3f, y, x, y + s * 0.9f)
-                    close()
-                }
-                canvas.drawPath(heart, p)
-            }
-        }
-        ShareAnimation.BUTTERFLIES -> {
-            for (i in 0 until 9) {
-                val x = wf * (0.12f + 0.76f * hash01(i, 141)) + sin(t * (0.4f + hash01(i, 142) * 0.4f) + i * 2.1f) * 90f
-                val y = hf * (0.15f + 0.65f * hash01(i, 143)) + cos(t * 0.6f + i * 1.6f) * 60f
-                val flap = 0.35f + 0.65f * abs(sin(t * 9f + i * 2.4f))
-                val col = intArrayOf(0xFFF2A7C3.toInt(), 0xFF9DB4E8.toInt(), 0xFFFFD98A.toInt())[i % 3]
-                fill(col, 0.75f)
-                canvas.drawOval(RectF(x - 44f * flap, y - 30f, x, y + 22f), p)
-                canvas.drawOval(RectF(x, y - 30f, x + 44f * flap, y + 22f), p)
-                fill(0xFF2A2A30.toInt(), 0.9f)
-                canvas.drawOval(RectF(x - 5f, y - 26f, x + 5f, y + 30f), p)
-            }
-        }
-        ShareAnimation.SHOOTING_STARS -> {
-            stars(80, Color.WHITE, 151)
-            for (i in 0 until 4) {
-                val cycle = (t * 0.14f + hash01(i, 152)) % 1f
-                if (cycle < 0.35f) {
-                    val prog = cycle / 0.35f
-                    val x = wf * (0.15f + hash01(i, 153) * 0.6f) + prog * wf * 0.45f
-                    val y = hf * (0.08f + hash01(i, 154) * 0.3f) + prog * hf * 0.22f
-                    stroke(Color.WHITE, 0.85f * (1f - prog), 5f)
-                    canvas.drawLine(x - 150f, y - 72f, x, y, p)
-                    fill(Color.WHITE, 0.9f * (1f - prog)); canvas.drawCircle(x, y, 6f, p)
-                }
-            }
-            fill(0xFFF6E7B8.toInt(), 0.9f); canvas.drawCircle(wf * 0.16f, hf * 0.14f, 42f, p)
-        }
-        ShareAnimation.VINYL -> {
-            val cx = wf / 2; val cy = hf * 0.44f; val r = min(wf, hf) * 0.34f
-            fill(0xFF101014.toInt(), 0.92f); canvas.drawCircle(cx, cy, r, p)
-            for (ring in 1..7) {
-                stroke(0xFF3A3A44.toInt(), 0.8f, 3f)
-                canvas.drawCircle(cx, cy, r * (0.38f + ring * 0.085f), p)
-            }
-            // Rotating label + light streak.
-            val a = t * 1.6f
-            fill(0xFFB02A37.toInt(), 0.95f); canvas.drawCircle(cx, cy, r * 0.34f, p)
-            fill(Color.WHITE, 0.9f)
-            canvas.drawCircle(cx + cos(a) * r * 0.20f, cy + sin(a) * r * 0.20f, 10f, p)
-            fill(0xFF101014.toInt(), 1f); canvas.drawCircle(cx, cy, 12f, p)
-            stroke(Color.WHITE, 0.28f, 26f)
-            canvas.drawArc(RectF(cx - r * 0.92f, cy - r * 0.92f, cx + r * 0.92f, cy + r * 0.92f),
-                (a * 57.3f) % 360f, 52f, false, p)
-        }
-    }
-    p.alpha = 255; p.shader = null
 }

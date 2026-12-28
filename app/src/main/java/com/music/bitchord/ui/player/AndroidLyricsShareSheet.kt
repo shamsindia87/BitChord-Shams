@@ -207,6 +207,7 @@ internal fun AndroidLyricsShareSheet(
                         context, request.copy(lines = shareContentLines(request.lines, content)),
                         story, showLogo, transparent = clip != null,
                         creditName = customName.trim().ifBlank { "BitChord" },
+                        oneLinePerCard = styleOptions.oneLinePerCard,
                     ),
                     styleOptions,
                     request.lines.firstOrNull { !it.isGap }?.startMs,
@@ -238,6 +239,7 @@ internal fun AndroidLyricsShareSheet(
                         context, request.copy(lines = shareContentLines(request.lines, content)),
                         story, showLogo, transparent = true,
                         creditName = customName.trim().ifBlank { "BitChord" },
+                        oneLinePerCard = styleOptions.oneLinePerCard,
                     ),
                     styleOptions,
                     request.lines.firstOrNull { !it.isGap }?.startMs,
@@ -554,7 +556,9 @@ internal fun AndroidLyricsShareSheet(
             // video; the preview already plays that turn. Say how many, so
             // the first card alone doesn't read as lines having been lost.
             // (Image mode saves this first card.)
-            val pageCount = remember(request) { paginateShareLines(request.lines).size }
+            val pageCount = remember(request, styleOptions.oneLinePerCard) {
+                paginateShareLines(request.lines, if (styleOptions.oneLinePerCard) 1 else SHARE_CARD_MAX_LINES).size
+            }
             if (pageCount > 1) {
                 Text(
                     text = stringResource(R.string.lyrics_share_pages, pageCount),

@@ -162,6 +162,14 @@ internal data class ShareStyleOptions(
     val animation: ShareAnimation = ShareAnimation.NONE,
 ) {
     val credit: String get() = customName.trim().ifBlank { "BitChord" }
+    /**
+     * Animation templates show one line per card/page: whenever a background
+     * animation (the 16) or an intro (the 10 types, 1–10s) is selected, the
+     * page holds only the active line and its Bengali, and the next line
+     * turns to the next page. With neither selected, every style keeps its
+     * standard multi-line layout.
+     */
+    val oneLinePerCard: Boolean get() = animation != ShareAnimation.NONE || introSeconds > 0
     /** Landscape style is fixed 16:9; portrait styles may go square. */
     val frame: ShareAspect
         get() = when (style) {
@@ -193,6 +201,18 @@ internal fun kineticChunks(lines: List<LyricsShareLine>): List<List<LyricsShareL
     }
     return chunks
 }
+
+/**
+ * Pages for a share: one sung line (with its translation riding on the same
+ * line) per page when [oneLinePerCard], else the standard kinetic chunking.
+ * Gaps never become a page of their own. Pure, tested.
+ */
+internal fun shareChunks(
+    lines: List<LyricsShareLine>,
+    oneLinePerCard: Boolean,
+): List<List<LyricsShareLine>> =
+    if (!oneLinePerCard) kineticChunks(lines)
+    else lines.filter { !it.isGap }.map { listOf(it) }.ifEmpty { listOf(emptyList()) }
 
 /** Alternating card colours: even chunk = pair, odd chunk = inverted pair. Pure, tested. */
 internal fun kineticColours(pair: ShareColours, chunkIndex: Int): Pair<Int, Int> =
@@ -239,7 +259,7 @@ private class StylePainter(
     override val height: Int = options.frame.h
     private val contentLines = shareContentLines(request.lines, options.content)
     private val lines = contentLines.filter { !it.isGap }
-    private val chunks = kineticChunks(contentLines)
+    private val chunks = shareChunks(contentLines, options.oneLinePerCard)
     override val pageCount: Int = chunks.size
     private val timeline = shareTimeline(request.lines, options.introSeconds.coerceIn(0, 10) * 1000L)
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.SUBPIXEL_TEXT_FLAG)
@@ -685,8 +705,9 @@ private class StylePainter(
         val lw = width - lx - 90f
         val active = activeIndex(at)
         // Smooth scroll: fractional index easing into the active line.
-        val frac = fractionalIndex(at, active)
-        val anchorY = height * 0.30f
+        // One-line (animation/intro) mode: no scroll, only the active line.
+        val frac = if (options.oneLinePerCard) active.toFloat() else fractionalIndex(at, active)
+        val anchorY = if (options.oneLinePerCard) height * 0.38f else height * 0.30f
         // Dark scrim behind the lyrics column so text/Bengali stay readable
         // over bright cover art at any size.
         rounded(canvas, RectF(lx - 36f, 48f, width - 40f, height - 48f), 36f, 0xFF000000.toInt(), 150)
@@ -706,6 +727,7 @@ private class StylePainter(
         for (i in active - 1 downTo 0) { acc -= heights[i]; tops[i] = acc }
         val scrollShift = (frac - active) * (heights.getOrNull(active) ?: 0f)
         lines.forEachIndexed { i, line ->
+            if (options.oneLinePerCard && i != active) return@forEachIndexed
             val y = tops[i] - scrollShift
             if (y < -heights[i] || y > height) return@forEachIndexed
             val dist = abs(i - frac)
@@ -888,7 +910,8 @@ private class StylePainter(
             footer(canvas, footer)
         }
         val active = activeIndex(at)
-        val frac = fractionalIndex(at, active)
+        // One-line (animation/intro) mode: only the active line + Bengali.
+        val frac = if (options.oneLinePerCard) active.toFloat() else fractionalIndex(at, active)
         val areaTop = card.top + pad
         val areaH = footer.top - areaTop - 20f
         val anchorY = areaTop + areaH * 0.42f
@@ -905,6 +928,7 @@ private class StylePainter(
         for (i in active - 1 downTo 0) { acc -= heights[i]; tops[i] = acc }
         val shift = (frac - active) * (heights.getOrNull(active) ?: 0f)
         lines.forEachIndexed { i, line ->
+            if (options.oneLinePerCard && i != active) return@forEachIndexed
             val y = tops[i] - shift
             if (y < areaTop - heights[i] || y > footer.top) return@forEachIndexed
             drawLyricBlock(canvas, line, card.left + pad, y, card.width() - pad * 2, size, Color.WHITE, at, still)
@@ -1399,7 +1423,7 @@ internal fun drawShareAnimation(
             val sway = sin(t * 0.5f) * 8f
             val branch = Path().apply {
                 moveTo(-20f, hf * 0.30f + sway)
-                quadraticBezierTo(wf * 0.28f, hf * 0.22f + sway, wf * 0.52f, hf * 0.30f + sway)
+                quadTo(wf * 0.28f, hf * 0.22f + sway, wf * 0.52f, hf * 0.30f + sway)
             }
             canvas.drawPath(branch, p)
             // White birds gliding across.
@@ -1410,8 +1434,8 @@ internal fun drawShareAnimation(
                 stroke(Color.WHITE, 0.85f, 6f)
                 val bird = Path().apply {
                     moveTo(bx - 34f, by + flap)
-                    quadraticBezierTo(bx - 12f, by - 16f, bx, by)
-                    quadraticBezierTo(bx + 12f, by - 16f, bx + 34f, by + flap)
+                    quadTo(bx - 12f, by - 16f, bx, by)
+                    quadTo(bx + 12f, by - 16f, bx + 34f, by + flap)
                 }
                 canvas.drawPath(bird, p)
             }
@@ -1509,7 +1533,7 @@ internal fun drawShareAnimation(
                 fill(0xFF8E2A3C.toInt(), 0.75f)
                 val curtain = Path().apply {
                     moveTo(baseX, hf * 0.07f)
-                    quadraticBezierTo(baseX + dir * (120f + sway), hf * 0.45f, baseX + dir * 70f, hf * 0.93f)
+                    quadTo(baseX + dir * (120f + sway), hf * 0.45f, baseX + dir * 70f, hf * 0.93f)
                     lineTo(baseX, hf * 0.93f); close()
                 }
                 canvas.drawPath(curtain, p)

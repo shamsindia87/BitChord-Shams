@@ -88,13 +88,15 @@ internal suspend fun lyricsCardPainter(
     showLogo: Boolean = true,
     transparent: Boolean = false,
     creditName: String = BRAND,
+    /** Animation/intro templates: one sung line (+ its Bengali) per card. */
+    oneLinePerCard: Boolean = false,
 ): LyricsCardPainter = withContext(Dispatchers.Default) {
     val type = Fonts(context)
     val cover = card.artworkUrl?.let { loadBitmap(context, it) }
     // However many lines were picked, one card only ever holds a cardful:
     // the rest are further cards, and the painter turns to each as the song
     // reaches its lines. A still render is the first card.
-    val pages = paginateShareLines(card.lines)
+    val pages = paginateShareLines(card.lines, if (oneLinePerCard) 1 else SHARE_CARD_MAX_LINES)
     fun layoutOf(lines: List<LyricsShareLine>, minHeight: Float = 0f): CardLayout {
         val page = card.copy(lines = lines)
         return if (story) {

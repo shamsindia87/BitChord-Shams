@@ -419,7 +419,7 @@ private class StylePainter(
     ): Float {
         val sub = line.subText?.takeIf { it.isNotBlank() } ?: return 0f
         val sp = textPaint(subSize, color).apply { typeface = cachedTranslationTypeface; setShadowLayer(subSize * 0.07f, 0f, subSize * 0.03f, 0x80000000) }
-        val reveal = if (options.reveal == ShareReveal.FULL_LINE) 1f else subReveal(line, at, still)
+        val reveal = if (options.reveal == ShareReveal.FULL_LINE || (!still && lines.indexOf(line) == activeIndex(at) + 1)) 1f else subReveal(line, at, still)
         val words = sub.split(' ').filter { it.isNotEmpty() }
         if (words.isEmpty()) return 0f
         val space = sp.measureText(" ")
@@ -604,7 +604,7 @@ private class StylePainter(
                 if (cx + ww > x + maxW && cx > x) { cx = x; baseline += size * 1.22f }
                 val sung = at >= word.startMs
                 val partial = if (sung && at < word.endMs) 0.75f else 1f
-                p.alpha = (255 * baseAlpha * (if (sung) partial else 0f)).roundToInt()
+                p.alpha = (255 * baseAlpha * (if (sung) partial else if (lines.indexOf(line) == activeIndex(at) + 1) 1f else 0f)).roundToInt()
                 canvas.drawText(word.text, cx, baseline, p)
                 cx += ww + space
             }

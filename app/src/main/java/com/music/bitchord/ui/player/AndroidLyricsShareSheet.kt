@@ -227,7 +227,7 @@ internal fun AndroidLyricsShareSheet(
     var exported by remember(request) { mutableStateOf<Pair<Any, File>?>(null) }
     suspend fun videoFile(): File? {
         val look = listOf(clip, story, showLogo, styleOptions, tier, fps, quality, fadeSeconds)
-        exported?.takeIf { it.first == look && it.second.exists() }?.let { return it.second }
+        exported?.takeIf { it.first == look && it.second.exists() && it.second.length() > 0 }?.let { return it.second }
         exporting = true
         exportProgress = 0
         return try {
@@ -254,7 +254,7 @@ internal fun AndroidLyricsShareSheet(
                 preRollMs = introSeconds.coerceIn(0, 10) * 1000L,
                 fadeMs = fadeSeconds * 1000L,
             ) { progress ->
-                exportProgress = progress
+                exportProgress = maxOf(exportProgress ?: 0, progress)
             }?.also { exported = look to it }
         } finally {
             exporting = false
@@ -677,7 +677,7 @@ internal fun AndroidLyricsShareSheet(
                         val drawn = image
                         if (drawn != null) {
                             haptics.play(Haptic.Tap)
-                            saved = false
+                            saved = false; failed = false
                             saving = true
                             scope.launch {
                                 val done = try {

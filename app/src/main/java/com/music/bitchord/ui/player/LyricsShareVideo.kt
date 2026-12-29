@@ -5,6 +5,7 @@ import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap
 import android.net.Uri
+import android.media.MediaCodecInfo
 import android.os.Build
 import android.os.Environment
 import android.os.Handler
@@ -28,6 +29,7 @@ import androidx.media3.exoplayer.drm.DrmSessionManagerProvider
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.exoplayer.source.MediaSource
 import androidx.media3.exoplayer.upstream.LoadErrorHandlingPolicy
+import androidx.media3.transformer.AudioEncoderSettings
 import androidx.media3.transformer.DefaultAssetLoaderFactory
 import androidx.media3.transformer.DefaultDecoderFactory
 import com.music.bitchord.playback.AudioCache
@@ -242,7 +244,7 @@ internal suspend fun exportLyricsVideo(
     }
 
     if (opus != null && attempt(withAudio = true)) return out
-    if (attempt(withAudio = false)) return out
+    if (opus != null && attempt(withAudio = true)) return out
     // Encoder rejected the chosen settings (e.g. 1440p/60 on a weak device):
     // step down gracefully instead of failing the save.
     if (tier > 1080 || fps > 30 || quality > 1) {
@@ -251,6 +253,7 @@ internal suspend fun exportLyricsVideo(
     if (tier > 720) {
         return exportLyricsVideo(context, request, clip, painter, portrait, 720, 30, 0, preRollMs, fadeMs, onProgress)
     }
+    if (tier <= 720 && fps <= 30 && quality <= 0 && attempt(withAudio = false)) return out
     return null
 }
 
@@ -488,9 +491,9 @@ private suspend fun transform(
                     ),
                 )
                 .setEncoderFactory(
-                    DefaultEncoderFactory.Builder(context)
-                        .setRequestedVideoEncoderSettings(
-                            VideoEncoderSettings.Builder().setBitrate(bitrate).build(),
+                    DefaultEncoderFactory.Builder(context).setEnableFallback(true).setEnableFormatFallback(true)
+                        .setRequestedAudioEncoderSettings(AudioEncoderSettings.Builder().setBitrate(256_000).build()).setRequestedVideoEncoderSettings(
+                            VideoEncoderSettings.Builder().setBitrate(bitrate).setBitrateMode(MediaCodecInfo.EncoderCapabilities.BITRATE_MODE_CBR).build(),
                         )
                         .build(),
                 )

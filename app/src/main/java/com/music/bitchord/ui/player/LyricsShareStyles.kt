@@ -48,7 +48,7 @@ internal enum class ShareContent { LYRICS_TRANSLATION, LYRICS_ONLY, TRANSLATION_
 
 /** Intro animation type before the first line (duration chosen separately, 1–10s). */
 internal enum class ShareIntro {
-    STAR_ZOOM, ROSE_BLOOM, ORB_RISE, WINDOW_MOON, BIRDS_FLY_IN,
+    STAR_ZOOM, CIRCLE_ZOOM, ROSE_BLOOM, ORB_RISE, WINDOW_MOON, BIRDS_FLY_IN,
     PETALS_BURST, VINYL_SPIN, AURORA_SWEEP, HEARTS_FLOAT, TITLE_CARD,
 }
 
@@ -114,24 +114,24 @@ internal enum class ShareAspect(val w: Int, val h: Int) {
 
 /** Card colour / text colour pairs; kinetic alternates a pair with its inverse. */
 internal enum class ShareColours(val card: Int, val text: Int, val accent: Int) {
-    CREAM_RED(0xFFF3E9D2.toInt(), 0xFF7A1220.toInt(), 0xFFB02A37.toInt()),
-    WHITE_BLACK(0xFFFFFFFF.toInt(), 0xFF111111.toInt(), 0xFF555555.toInt()),
-    BLACK_GOLD(0xFF141414.toInt(), 0xFFF2C14E.toInt(), 0xFFFFE29A.toInt()),
+    CREAM_RED(0xFFF3E9D2.toInt(), 0xFF5E0A18.toInt(), 0xFFB02A37.toInt()),
+    WHITE_BLACK(0xFFFFFFFF.toInt(), 0xFF000000.toInt(), 0xFF555555.toInt()),
+    BLACK_GOLD(0xFF141414.toInt(), 0xFFFFB800.toInt(), 0xFFFFE29A.toInt()),
     NAVY_CREAM(0xFF14213D.toInt(), 0xFFF3E9D2.toInt(), 0xFF9DB4E8.toInt()),
     GREEN_CREAM(0xFF173F2C.toInt(), 0xFFF3E9D2.toInt(), 0xFF9AD1B0.toInt()),
-    PINK_PLUM(0xFFF7D6E0.toInt(), 0xFF5B1F3D.toInt(), 0xFFB04A7A.toInt()),
+    PINK_PLUM(0xFFF7D6E0.toInt(), 0xFF47142E.toInt(), 0xFFB04A7A.toInt()),
     MAROON_CREAM(0xFF4A0E18.toInt(), 0xFFF3E9D2.toInt(), 0xFFD98A94.toInt()),
-    SAGE_CREAM(0xFF9CAF88.toInt(), 0xFF22301C.toInt(), 0xFF4E6B45.toInt()),
-    LAVENDER_PLUM(0xFFD8C7E8.toInt(), 0xFF3B2358.toInt(), 0xFF7A5CA8.toInt()),
-    PEACH_BROWN(0xFFF6C9A0.toInt(), 0xFF5A2E14.toInt(), 0xFFB06A35.toInt()),
+    SAGE_CREAM(0xFF9CAF88.toInt(), 0xFF16220F.toInt(), 0xFF4E6B45.toInt()),
+    LAVENDER_PLUM(0xFFD8C7E8.toInt(), 0xFF2C1745.toInt(), 0xFF7A5CA8.toInt()),
+    PEACH_BROWN(0xFFF6C9A0.toInt(), 0xFF451F0A.toInt(), 0xFFB06A35.toInt()),
     TEAL_SAND(0xFF0F4C4C.toInt(), 0xFFF0DFC0.toInt(), 0xFF7FC8BC.toInt()),
-    CHARCOAL_GOLD(0xFF232323.toInt(), 0xFFF2C14E.toInt(), 0xFFFFE29A.toInt()),
-    ROSE_CREAM(0xFFF4C6C6.toInt(), 0xFF6E1F2A.toInt(), 0xFFC25E6E.toInt()),
-    SKY_NAVY(0xFFBFE0F2.toInt(), 0xFF12365E.toInt(), 0xFF3E7CB1.toInt()),
-    BUTTER_INK(0xFFF7E7A1.toInt(), 0xFF2A2410.toInt(), 0xFF9A7B1E.toInt()),
-    MINT_FOREST(0xFFCDEAC0.toInt(), 0xFF17402A.toInt(), 0xFF4E9464.toInt()),
+    CHARCOAL_GOLD(0xFF232323.toInt(), 0xFFFFB800.toInt(), 0xFFFFE29A.toInt()),
+    ROSE_CREAM(0xFFF4C6C6.toInt(), 0xFF55131E.toInt(), 0xFFC25E6E.toInt()),
+    SKY_NAVY(0xFFBFE0F2.toInt(), 0xFF0A2849.toInt(), 0xFF3E7CB1.toInt()),
+    BUTTER_INK(0xFFF7E7A1.toInt(), 0xFF1C1708.toInt(), 0xFF9A7B1E.toInt()),
+    MINT_FOREST(0xFFCDEAC0.toInt(), 0xFF0D2E1D.toInt(), 0xFF4E9464.toInt()),
     CORAL_CREAM(0xFFFF7F66.toInt(), 0xFFFFF3E2.toInt(), 0xFFFFD9C2.toInt()),
-    INDIGO_MIST(0xFF2E2A6E.toInt(), 0xFFE4E1FF.toInt(), 0xFF9D97E8.toInt()),
+    INDIGO_MIST(0xFF2E2A6E.toInt(), 0xFFF2F0FF.toInt(), 0xFF9D97E8.toInt()),
     OLIVE_SAND(0xFF5B6236.toInt(), 0xFFF0E6CC.toInt(), 0xFFC2C98F.toInt()),
     BERRY_PINK(0xFF6E1438.toInt(), 0xFFFBDCEB.toInt(), 0xFFE88AB4.toInt()),
 }
@@ -228,7 +228,7 @@ internal fun exportSize(frameW: Int, frameH: Int, tier: Int): Pair<Int, Int> {
 
 /** Bitrate for tier/fps/quality (0 standard, 1 high, 2 max). Pure, tested. */
 internal fun exportBitrate(tier: Int, fps: Int, quality: Int): Int {
-    val base = when (tier) { 720 -> 6_000_000; 1440 -> 24_000_000; else -> 12_000_000 }
+    val base = when (tier) { 720 -> 12_000_000; 1440 -> 48_000_000; else -> 24_000_000 }
     val q = when (quality) { 0 -> 0.6; 2 -> 1.5; else -> 1.0 }
     val f = if (fps >= 60) 1.4 else 1.0
     return (base * q * f).roundToInt()
@@ -339,10 +339,10 @@ private class StylePainter(
     }
 
     /** Bengali/translation always bold sans for crisp, prominent rendering. */
-    private fun translationTypeface(): Typeface = weighted("sans-serif", 700)
+    private val cachedTypeface: Typeface by lazy { typeface() }; private val cachedTranslationTypeface: Typeface by lazy { translationTypeface() }; private fun translationTypeface(): Typeface = weighted("sans-serif", 800)
 
     private fun textPaint(size: Float, color: Int, alpha: Int = 255): Paint = Paint(paint).apply {
-        typeface = typeface(); textSize = size; this.color = color; this.alpha = alpha
+        typeface = cachedTypeface; textSize = size; this.color = color; this.alpha = alpha; setShadowLayer(size * 0.045f, 0f, size * 0.02f, 0x59000000)
     }
 
     private fun activeIndex(at: Long): Int {
@@ -414,7 +414,7 @@ private class StylePainter(
         alignCenter: Boolean = false,
     ): Float {
         val sub = line.subText?.takeIf { it.isNotBlank() } ?: return 0f
-        val sp = textPaint(subSize, color).apply { typeface = translationTypeface() }
+        val sp = textPaint(subSize, color).apply { typeface = cachedTranslationTypeface; setShadowLayer(subSize * 0.07f, 0f, subSize * 0.03f, 0x80000000) }
         val reveal = subReveal(line, at, still)
         val words = sub.split(' ').filter { it.isNotEmpty() }
         if (words.isEmpty()) return 0f
@@ -451,7 +451,7 @@ private class StylePainter(
 
     private fun measureSubHeight(line: LyricsShareLine, maxW: Float, subSize: Float): Float {
         val sub = line.subText?.takeIf { it.isNotBlank() } ?: return 0f
-        val sp = textPaint(subSize, Color.WHITE).apply { typeface = translationTypeface() }
+        val sp = textPaint(subSize, Color.WHITE).apply { typeface = cachedTranslationTypeface }
         return wrap(sub, sp, maxW).size * subSize * 1.55f
     }
 
@@ -644,7 +644,7 @@ private class StylePainter(
         drawArtwork(canvas, cover, request.song.title, rect.left + 34f, rect.top + 22f, thumb, false)
         val tx = rect.left + 34f + thumb + 30f
         val room = rect.right - 30f - tx
-        val title = textPaint(46f, if (dark) Color.WHITE else 0xFF111111.toInt())
+        val title = textPaint(46f, if (dark) Color.WHITE else 0xFF000000.toInt())
         canvas.drawText(ellipsised(request.song.title, title, room), tx, rect.top + rect.height() / 2 - 6f, title)
         val artist = textPaint(38f, if (dark) 0xB3FFFFFF.toInt() else 0x99000000.toInt())
         canvas.drawText(ellipsised(request.song.artist, artist, room), tx, rect.top + rect.height() / 2 + 48f, artist)
@@ -1259,7 +1259,7 @@ internal fun drawShareIntro(
             drawStarPath(canvas, wf / 2f, hf / 2f, 26f + e * max(w, h) * 0.85f, cardColor, 255)
             if (progress < 0.85f) drawStarPath(canvas, wf / 2f, hf - 120f, 30f, textColor, 255)
         }
-        ShareIntro.ROSE_BLOOM -> {
+        ShareIntro.CIRCLE_ZOOM -> { bg(0xFFDCE9F5.toInt()); val (cardColor, textColor) = kineticColours(colours, 0); drawCirclePath(canvas, wf / 2f, hf / 2f, 26f + e * max(w, h) * 0.85f, cardColor, 255); if (progress < 0.85f) drawCirclePath(canvas, wf / 2f, hf - 120f, 30f, textColor, 255) } ShareIntro.ROSE_BLOOM -> {
             bg(0xFF12060C.toInt())
             scaled(0.55f + 0.45f * e) {
                 drawShareAnimation(canvas, ShareAnimation.WHITE_ROSE, tMs, w, h, 0.35f + 0.65f * e)
@@ -1346,14 +1346,14 @@ internal fun drawShareIntro(
         p.style = Paint.Style.FILL; p.textAlign = Paint.Align.CENTER
         p.typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
         p.textSize = 34f
-        p.color = if (type == ShareIntro.TITLE_CARD || type == ShareIntro.STAR_ZOOM) colours.text else Color.WHITE
+        p.color = if (type == ShareIntro.TITLE_CARD || type == ShareIntro.STAR_ZOOM || type == ShareIntro.CIRCLE_ZOOM) colours.text else Color.WHITE
         p.alpha = (200f * ((progress - 0.55f) / 0.43f)).roundToInt().coerceIn(0, 200)
         canvas.drawText(credit, wf / 2f, hf - 52f, p)
     }
     p.alpha = 255
 }
 
-private fun drawStarPath(canvas: Canvas, cx: Float, cy: Float, radius: Float, color: Int, alpha: Int) {
+private fun drawCirclePath(canvas: Canvas, cx: Float, cy: Float, radius: Float, color: Int, alpha: Int) { canvas.drawCircle(cx, cy, radius, Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL; this.color = color; this.alpha = alpha }) } private fun drawStarPath(canvas: Canvas, cx: Float, cy: Float, radius: Float, color: Int, alpha: Int) {
     val path = Path()
     for (i in 0 until 10) {
         val r = if (i % 2 == 0) radius else radius * 0.45f

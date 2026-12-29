@@ -254,7 +254,7 @@ internal fun AndroidLyricsShareSheet(
                 preRollMs = introSeconds.coerceIn(0, 10) * 1000L,
                 fadeMs = fadeSeconds * 1000L,
             ) { progress ->
-                exportProgress = maxOf(exportProgress ?: 0, progress)
+                exportProgress = progress
             }?.also { exported = look to it }
         } finally {
             exporting = false
@@ -643,7 +643,7 @@ internal fun AndroidLyricsShareSheet(
 
             if (failed) {
                 Text(
-                    text = stringResource(R.string.couldnt_draw_picture),
+                    text = stringResource(if (isVideo) R.string.couldnt_save_video else R.string.couldnt_draw_picture),
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.error,
                     textAlign = TextAlign.Center,

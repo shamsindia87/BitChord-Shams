@@ -36,7 +36,7 @@ internal interface SharePainter {
     fun render(positionMs: Long?, into: Bitmap? = null): Bitmap
 }
 
-internal enum class ShareStyle { CLASSIC, LANDSCAPE, KINETIC, MV_WINDOW, FULL_CARD, RETRO, LANDSCAPE_MINIMAL, NOTEBOOK, MONO_FLASH }
+internal enum class ShareStyle { CLASSIC, LANDSCAPE, KINETIC, MV_WINDOW, FULL_CARD, RETRO, LANDSCAPE_MINIMAL, NOTEBOOK, MONO_FLASH, WORD_FLIP }
 
 internal enum class SharePattern {
     TOPO_BLUE, TOPO_BLACK, TOPO_RED, TOPO_GREEN, WAVY, BLURRED_ART,
@@ -46,9 +46,11 @@ internal enum class SharePattern {
 /** What text the share video shows: original, translation, or both. */
 internal enum class ShareContent { LYRICS_TRANSLATION, LYRICS_ONLY, TRANSLATION_ONLY }
 
+internal enum class ShareReveal { WORD_BY_WORD, FULL_LINE }
+
 /** Intro animation type before the first line (duration chosen separately, 1–10s). */
 internal enum class ShareIntro {
-    STAR_ZOOM, CIRCLE_ZOOM, ROSE_BLOOM, ORB_RISE, WINDOW_MOON, BIRDS_FLY_IN,
+    STAR_ZOOM, CIRCLE_ZOOM, MULTI_STAR_ZOOM, ROSE_BLOOM, ORB_RISE, WINDOW_MOON, BIRDS_FLY_IN,
     PETALS_BURST, VINYL_SPIN, AURORA_SWEEP, HEARTS_FLOAT, TITLE_CARD,
 }
 
@@ -150,6 +152,7 @@ internal data class ShareStyleOptions(
     val textScale: Float = 1f,
     val showTranslation: Boolean = true,
     val content: ShareContent = ShareContent.LYRICS_TRANSLATION,
+    val reveal: ShareReveal = ShareReveal.WORD_BY_WORD,
     /** Translation size multiplier relative to its base (0.7–1.5). */
     val translationScale: Float = 1f,
     /** Word-pop / scroll animation speed multiplier. */
@@ -161,7 +164,7 @@ internal data class ShareStyleOptions(
     /** Background animation behind the lyrics while they play. */
     val animation: ShareAnimation = ShareAnimation.NONE,
 ) {
-    val credit: String get() = customName.trim().ifBlank { "BitChord" }
+    val credit: String get() = customName.trim().ifBlank { "ShamsChord" }
     /**
      * Animation templates show one line per card/page: whenever a background
      * animation (the 16) or an intro (the 10 types, 1–10s) is selected, the
@@ -178,7 +181,7 @@ internal data class ShareStyleOptions(
             // Sheet selects SQUARE when Kinetic is picked; 9:16 stays choosable.
             ShareStyle.KINETIC -> if (aspect == ShareAspect.LANDSCAPE) ShareAspect.SQUARE else aspect
             ShareStyle.MV_WINDOW, ShareStyle.FULL_CARD, ShareStyle.RETRO,
-            ShareStyle.NOTEBOOK, ShareStyle.MONO_FLASH ->
+            ShareStyle.NOTEBOOK, ShareStyle.MONO_FLASH, ShareStyle.WORD_FLIP ->
                 if (aspect == ShareAspect.LANDSCAPE) ShareAspect.PORTRAIT else aspect
             ShareStyle.CLASSIC -> aspect
         }
@@ -307,6 +310,7 @@ private class StylePainter(
             ShareStyle.LANDSCAPE_MINIMAL -> drawLandscapeMinimal(canvas, at, positionMs == null)
             ShareStyle.NOTEBOOK -> drawNotebook(canvas, at, positionMs == null)
             ShareStyle.MONO_FLASH -> drawMonoFlash(canvas, at, positionMs == null)
+            ShareStyle.WORD_FLIP -> drawWordFlip(canvas, at, positionMs == null)
             ShareStyle.CLASSIC -> drawFullCard(canvas, at, positionMs == null)
         }
         return bitmap
@@ -415,7 +419,7 @@ private class StylePainter(
     ): Float {
         val sub = line.subText?.takeIf { it.isNotBlank() } ?: return 0f
         val sp = textPaint(subSize, color).apply { typeface = cachedTranslationTypeface; setShadowLayer(subSize * 0.07f, 0f, subSize * 0.03f, 0x80000000) }
-        val reveal = subReveal(line, at, still)
+        val reveal = if (options.reveal == ShareReveal.FULL_LINE) 1f else subReveal(line, at, still)
         val words = sub.split(' ').filter { it.isNotEmpty() }
         if (words.isEmpty()) return 0f
         val space = sp.measureText(" ")
@@ -438,7 +442,7 @@ private class StylePainter(
                 val a = when {
                     reveal >= wordFrac -> 0.95f
                     reveal > i.toFloat() / words.size -> 0.65f
-                    else -> 0.20f
+                    else -> 0f
                 }
                 sp.alpha = (255 * baseAlpha * a).roundToInt().coerceIn(0, 255)
                 canvas.drawText(words[i], cx, baseline, sp)
@@ -591,7 +595,7 @@ private class StylePainter(
         val p = textPaint(size, color)
         var y = top
         val words = line.timing?.words.orEmpty()
-        if (words.isNotEmpty() && !still && alignCenter.not()) {
+        if (words.isNotEmpty() && !still && alignCenter.not() && options.reveal == ShareReveal.WORD_BY_WORD) {
             // Word-by-word on wrapped lines: lay words out, dim unsung ones.
             var cx = x; var baseline = y - p.ascent()
             val space = p.measureText(" ")
@@ -600,7 +604,7 @@ private class StylePainter(
                 if (cx + ww > x + maxW && cx > x) { cx = x; baseline += size * 1.22f }
                 val sung = at >= word.startMs
                 val partial = if (sung && at < word.endMs) 0.75f else 1f
-                p.alpha = (255 * baseAlpha * (if (sung) partial else 0.35f)).roundToInt()
+                p.alpha = (255 * baseAlpha * (if (sung) partial else 0f)).roundToInt()
                 canvas.drawText(word.text, cx, baseline, p)
                 cx += ww + space
             }
@@ -810,7 +814,7 @@ private class StylePainter(
             val baseline = y - p.ascent()
             for (w in r) {
                 val ww = p.measureText(w.text)
-                val progress = if (still) 1f else ((at - w.startMs) * options.animSpeed / 320f).coerceIn(0f, 1f)
+                val progress = if (still || options.reveal == ShareReveal.FULL_LINE) 1f else ((at - w.startMs) * options.animSpeed / 320f).coerceIn(0f, 1f)
                 if (progress > 0f) {
                     val eased = 1f - (1f - progress) * (1f - progress)
                     val scale = 0.82f + 0.18f * eased
@@ -831,6 +835,38 @@ private class StylePainter(
             }
         }
         canvas.restore()
+    }
+
+    private fun drawWordFlip(canvas: Canvas, at: Long, still: Boolean) {
+        val active = activeIndex(at)
+        val line = lines.getOrNull(active) ?: run { fillFrame(canvas, 0xFF111111.toInt()); return }
+        var wordIndex = 0; var current = ""
+        for ((i, l) in lines.withIndex()) {
+            val timed = l.timing?.words.orEmpty()
+            val ws = if (timed.isNotEmpty()) timed.map { it.text to it.startMs } else {
+                val start = l.startMs ?: 0L; val end = l.endMs ?: (start + 3000)
+                val parts = l.text.split(' ').filter { it.isNotEmpty() }
+                parts.mapIndexed { j, w -> w to (start + (end - start) * j / max(1, parts.size)) }
+            }
+            if (i < active) { wordIndex += ws.size; continue }
+            val local = if (still) 0 else ws.indexOfLast { at >= it.second }.coerceAtLeast(0)
+            wordIndex += local; current = ws.getOrNull(local)?.first.orEmpty(); break
+        }
+        val dark = wordIndex % 2 == 0
+        val bg = if (dark) 0xFF111111.toInt() else 0xFFF3EAD8.toInt()
+        val fg = if (dark) 0xFFF3EAD8.toInt() else 0xFF111111.toInt()
+        fillFrame(canvas, bg)
+        val word = current.uppercase()
+        var size = 300f * options.textScale
+        val p = textPaint(size, fg).apply { typeface = weighted("sans-serif-condensed", 900); textAlign = Paint.Align.CENTER; clearShadowLayer() }
+        val maxW = width - 90f
+        while (size > 60f && p.measureText(word) > maxW) { size *= 0.92f; p.textSize = size }
+        val cy = height * 0.46f
+        canvas.drawText(word, width / 2f, cy - (p.ascent() + p.descent()) / 2, p)
+        if (options.showTranslation && options.content == ShareContent.LYRICS_TRANSLATION) {
+            drawSubText(canvas, line, 75f, cy + size * 0.75f, width - 150f, 52f * options.translationScale, fg, 0.95f, at, still, alignCenter = true)
+        }
+        credit(canvas, width / 2f, height - 52f, 30f, fg, Paint.Align.CENTER)
     }
 
     private fun drawStar(canvas: Canvas, cx: Float, cy: Float, radius: Float, color: Int) {
@@ -1093,7 +1129,7 @@ private class StylePainter(
             }
             val ww = p.measureText(word.text)
             if (x + ww > left + maxW && x > left) { x = left; baseline += 118f }
-            val progress = if (still) 1f else ((at - word.startMs) * options.animSpeed / 300f).coerceIn(0f, 1f)
+            val progress = if (still || options.reveal == ShareReveal.FULL_LINE) 1f else ((at - word.startMs) * options.animSpeed / 300f).coerceIn(0f, 1f)
             if (progress > 0f) {
                 p.alpha = (255 * progress).roundToInt()
                 canvas.drawText(word.text, x, baseline, p)
@@ -1160,7 +1196,7 @@ private class StylePainter(
             val baseline = y - p.ascent()
             for (w in r) {
                 val ww = p.measureText(w.text)
-                val progress = if (still) 1f else ((at - w.startMs) * options.animSpeed / 260f).coerceIn(0f, 1f)
+                val progress = if (still || options.reveal == ShareReveal.FULL_LINE) 1f else ((at - w.startMs) * options.animSpeed / 260f).coerceIn(0f, 1f)
                 if (progress > 0f) {
                     p.alpha = (255 * progress).roundToInt()
                     canvas.drawText(w.text, x, baseline, p)
@@ -1259,7 +1295,17 @@ internal fun drawShareIntro(
             drawStarPath(canvas, wf / 2f, hf / 2f, 26f + e * max(w, h) * 0.85f, cardColor, 255)
             if (progress < 0.85f) drawStarPath(canvas, wf / 2f, hf - 120f, 30f, textColor, 255)
         }
-        ShareIntro.CIRCLE_ZOOM -> { bg(0xFFDCE9F5.toInt()); val (cardColor, textColor) = kineticColours(colours, 0); drawCirclePath(canvas, wf / 2f, hf / 2f, 26f + e * max(w, h) * 0.85f, cardColor, 255); if (progress < 0.85f) drawCirclePath(canvas, wf / 2f, hf - 120f, 30f, textColor, 255) } ShareIntro.ROSE_BLOOM -> {
+        ShareIntro.CIRCLE_ZOOM -> { bg(0xFFDCE9F5.toInt()); val (cardColor, textColor) = kineticColours(colours, 0); drawCirclePath(canvas, wf / 2f, hf / 2f, 26f + e * max(w, h) * 0.85f, cardColor, 255); if (progress < 0.85f) drawCirclePath(canvas, wf / 2f, hf - 120f, 30f, textColor, 255) } ShareIntro.MULTI_STAR_ZOOM -> {
+            bg(0xFFDCE9F5.toInt())
+            val (cardColor, textColor) = kineticColours(colours, 0)
+            val radius = 26f + e * max(w, h) * 0.85f
+            drawStarPath(canvas, wf / 2f, hf / 2f, radius, cardColor, 255)
+            drawStarPath(canvas, wf * 0.24f, hf * 0.28f, radius * 0.42f, cardColor, 220)
+            drawStarPath(canvas, wf * 0.76f, hf * 0.28f, radius * 0.42f, cardColor, 220)
+            drawStarPath(canvas, wf / 2f, hf * 0.78f, radius * 0.42f, cardColor, 220)
+            if (progress < 0.85f) drawStarPath(canvas, wf / 2f, hf - 120f, 30f, textColor, 255)
+        }
+        ShareIntro.ROSE_BLOOM -> {
             bg(0xFF12060C.toInt())
             scaled(0.55f + 0.45f * e) {
                 drawShareAnimation(canvas, ShareAnimation.WHITE_ROSE, tMs, w, h, 0.35f + 0.65f * e)
@@ -1346,7 +1392,7 @@ internal fun drawShareIntro(
         p.style = Paint.Style.FILL; p.textAlign = Paint.Align.CENTER
         p.typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
         p.textSize = 34f
-        p.color = if (type == ShareIntro.TITLE_CARD || type == ShareIntro.STAR_ZOOM || type == ShareIntro.CIRCLE_ZOOM) colours.text else Color.WHITE
+        p.color = if (type == ShareIntro.TITLE_CARD || type == ShareIntro.STAR_ZOOM || type == ShareIntro.CIRCLE_ZOOM || type == ShareIntro.MULTI_STAR_ZOOM) colours.text else Color.WHITE
         p.alpha = (200f * ((progress - 0.55f) / 0.43f)).roundToInt().coerceIn(0, 200)
         canvas.drawText(credit, wf / 2f, hf - 52f, p)
     }

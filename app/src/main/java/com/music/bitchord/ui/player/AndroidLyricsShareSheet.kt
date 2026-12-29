@@ -146,6 +146,7 @@ internal fun AndroidLyricsShareSheet(
     var textScale by remember(request) { mutableFloatStateOf(1f) }
     var showTranslation by remember(request) { mutableStateOf(true) }
     var content by remember(request) { mutableStateOf(ShareContent.LYRICS_TRANSLATION) }
+    var reveal by remember(request) { mutableStateOf(ShareReveal.WORD_BY_WORD) }
     var translationScale by remember(request) { mutableFloatStateOf(1f) }
     var animSpeed by remember(request) { mutableFloatStateOf(1f) }
     var introSeconds by remember(request) { mutableStateOf(0) }
@@ -167,7 +168,7 @@ internal fun AndroidLyricsShareSheet(
         style = style, pattern = pattern, font = shareFont, colours = colours,
         aspect = aspect, customName = customName, showLogo = showLogo,
         uploadedVideo = uploadedVideo, backgroundImage = backgroundImage,
-        textScale = textScale, showTranslation = showTranslation, content = content,
+        textScale = textScale, showTranslation = showTranslation, content = content, reveal = reveal,
         translationScale = translationScale, animSpeed = animSpeed,
         introSeconds = introSeconds.coerceIn(0, 10), introType = introType, animation = shareAnimation,
     )
@@ -206,7 +207,7 @@ internal fun AndroidLyricsShareSheet(
                     lyricsCardPainter(
                         context, request.copy(lines = shareContentLines(request.lines, content)),
                         story, showLogo, transparent = clip != null,
-                        creditName = customName.trim().ifBlank { "BitChord" },
+                        creditName = customName.trim().ifBlank { "ShamsChord" },
                         oneLinePerCard = styleOptions.oneLinePerCard,
                     ),
                     styleOptions,
@@ -238,7 +239,7 @@ internal fun AndroidLyricsShareSheet(
                     lyricsCardPainter(
                         context, request.copy(lines = shareContentLines(request.lines, content)),
                         story, showLogo, transparent = true,
-                        creditName = customName.trim().ifBlank { "BitChord" },
+                        creditName = customName.trim().ifBlank { "ShamsChord" },
                         oneLinePerCard = styleOptions.oneLinePerCard,
                     ),
                     styleOptions,
@@ -328,6 +329,7 @@ internal fun AndroidLyricsShareSheet(
                     stringResource(R.string.lyrics_share_style_landscape_minimal),
                     stringResource(R.string.lyrics_share_style_notebook),
                     stringResource(R.string.lyrics_share_style_mono_flash),
+                stringResource(R.string.lyrics_share_style_word_flip),
                 ),
                 selected = style.ordinal,
                 onSelect = {
@@ -344,7 +346,12 @@ internal fun AndroidLyricsShareSheet(
                 ),
                 selected = content.ordinal,
                 onSelect = { content = ShareContent.entries[it]; haptics.play(Haptic.Tap) },
-            )
+        )
+        ChipRow(
+            labels = listOf("Word by word", "Full line"),
+            selected = reveal.ordinal,
+            onSelect = { reveal = ShareReveal.entries[it]; haptics.play(Haptic.Tap) },
+        )
             Text(
                 text = stringResource(R.string.lyrics_share_intro),
                 style = MaterialTheme.typography.bodyMedium, color = Color.White.copy(alpha = 0.7f),
@@ -358,7 +365,7 @@ internal fun AndroidLyricsShareSheet(
             if (introSeconds > 0) {
                 ChipRow(
                     labels = listOf(
-                        "Star zoom", "Circle zoom", "Rose bloom", "Orb rise", "Window moon", "Birds fly-in",
+                        "Star zoom", "Circle zoom", "Multi-star zoom", "Rose bloom", "Orb rise", "Window moon", "Birds fly-in",
                         "Petals burst", "Vinyl spin-in", "Aurora sweep", "Hearts float-up",
                         "Title card",
                     ),
@@ -615,7 +622,7 @@ internal fun AndroidLyricsShareSheet(
                     AppSettings.setLyricsShareName(it)
                 },
                 label = { Text(stringResource(R.string.lyrics_share_custom_name)) },
-                placeholder = { Text("BitChord") },
+                placeholder = { Text("ShamsChord") },
                 singleLine = true,
                 modifier = Modifier.fillMaxWidth(),
             )

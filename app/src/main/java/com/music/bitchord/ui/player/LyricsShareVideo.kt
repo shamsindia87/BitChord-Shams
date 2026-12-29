@@ -454,7 +454,7 @@ private fun validExport(out: File, expectedMs: Long): Boolean { if (!out.exists(
         .setEffects(Effects(audioEffects, listOf(OverlayEffect(listOf(overlay)))))
         .build()
 
-    return withContext(Dispatchers.Main) {
+    val timeoutMs = maxOf(90_000L, expectedMs * 4 + 60_000L).coerceAtMost(600_000L); val result = withTimeoutOrNull(timeoutMs) { withContext(Dispatchers.Main) {
         suspendCancellableCoroutine { cont ->
             val progressHolder = ProgressHolder()
             val handler = Handler(Looper.getMainLooper())
@@ -491,7 +491,7 @@ private fun validExport(out: File, expectedMs: Long): Boolean { if (!out.exists(
                     ),
                 )
                 .setEncoderFactory(
-                    DefaultEncoderFactory.Builder(context).setEnableFallback(true).setEnableFormatFallback(true)
+                    DefaultEncoderFactory.Builder(context)  
                         .setRequestedVideoEncoderSettings(
                             VideoEncoderSettings.Builder().setBitrate(bitrate).build(),
                         )
@@ -516,7 +516,7 @@ private fun validExport(out: File, expectedMs: Long): Boolean { if (!out.exists(
                 })
                 .build()
             transformerRef = transformer
-            out.delete()
+            onProgress?.invoke(0); out.delete()
             transformer.start(composition, out.path)
             handler.post(progressRunnable)
 
@@ -526,7 +526,7 @@ private fun validExport(out: File, expectedMs: Long): Boolean { if (!out.exists(
                 Handler(Looper.getMainLooper()).post { transformer.cancel() }
             }
         }
-    }
+    } }; if (result == null) Log.w(TAG, "lyrics video export timed out after ${timeoutMs}ms"); return result ?: false
 }
 
 /** Linear fade in/out over the whole composition, PCM16. */

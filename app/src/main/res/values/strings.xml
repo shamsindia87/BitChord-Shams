@@ -883,6 +883,7 @@
     <string name="lyrics_share_style_landscape_minimal">Landscape minimal</string>
     <string name="lyrics_share_style_notebook">Notebook</string>
     <string name="lyrics_share_style_mono_flash">Mono flash</string>
+    <string name="lyrics_share_style_word_flip">Word flip</string>
     <string name="lyrics_share_intro">Intro animation before lyrics (type + 1–10s)</string>
     <string name="lyrics_share_animation">Background animation</string>
     <string name="lyrics_share_text_size">Text size</string>

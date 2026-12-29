@@ -5,7 +5,7 @@ import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap
 import android.net.Uri
-import android.media.MediaCodecInfo
+import android.media.MediaMetadataRetriever
 import android.os.Build
 import android.os.Environment
 import android.os.Handler
@@ -29,7 +29,7 @@ import androidx.media3.exoplayer.drm.DrmSessionManagerProvider
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.exoplayer.source.MediaSource
 import androidx.media3.exoplayer.upstream.LoadErrorHandlingPolicy
-import androidx.media3.transformer.AudioEncoderSettings
+
 import androidx.media3.transformer.DefaultAssetLoaderFactory
 import androidx.media3.transformer.DefaultDecoderFactory
 import com.music.bitchord.playback.AudioCache
@@ -222,7 +222,7 @@ internal suspend fun exportLyricsVideo(
                 .setFrameRate(fps)
                 .setEffects(Effects(emptyList(), listOf(fit(width, height))))
                 .build()
-            return transform(context, EditedMediaItemSequence.Builder(still).build(), audio, overlay, out, exportBitrate(tier, fps, quality), fadeMs, onProgress)
+            return transform(context, EditedMediaItemSequence.Builder(still).build(), audio, overlay, out, exportBitrate(tier, fps, quality), fadeMs, lengthMs, onProgress)
         }
         for (url in urls.orEmpty()) {
             val item = EditedMediaItem.Builder(MediaItem.fromUri(url))
@@ -238,7 +238,7 @@ internal suspend fun exportLyricsVideo(
                 val repeats = ceil(lengthMs / length.toDouble()).toInt().coerceAtLeast(1)
                 EditedMediaItemSequence.Builder(List(repeats) { item }).build()
             }
-            if (transform(context, video, audio, overlay, out, exportBitrate(tier, fps, quality), fadeMs, onProgress)) return true
+            if (transform(context, video, audio, overlay, out, exportBitrate(tier, fps, quality), fadeMs, lengthMs, onProgress)) return true
         }
         return false
     }
@@ -411,7 +411,7 @@ private suspend fun probeLengthMs(context: Context, url: String): Long? = withCo
 }
 
 @androidx.annotation.OptIn(UnstableApi::class)
-private suspend fun transform(
+private fun validExport(out: File, expectedMs: Long): Boolean { if (!out.exists() || out.length() < 32768L) return false; val retriever = MediaMetadataRetriever(); return try { retriever.setDataSource(out.absolutePath); val duration = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull() ?: 0L; duration > 0 && (expectedMs <= 0L || duration >= expectedMs / 2) } catch (e: Exception) { false } finally { runCatching { retriever.release() } } } private suspend fun transform(
     context: Context,
     video: EditedMediaItemSequence,
     /** The Opus and the stretches to cut from it; null for a silent video. */
@@ -419,7 +419,7 @@ private suspend fun transform(
     overlay: BitmapOverlay,
     out: File,
     bitrate: Int = VIDEO_BITRATE,
-    fadeMs: Long = 0L,
+    fadeMs: Long = 0L, expectedMs: Long = 0L,
     onProgress: ((Int) -> Unit)? = null,
 ): Boolean {
     val sequences = mutableListOf(video)
@@ -467,7 +467,7 @@ private suspend fun transform(
                     if (tf != null) {
                         val state = tf.getProgress(progressHolder)
                         if (state == Transformer.PROGRESS_STATE_AVAILABLE) {
-                            val p = progressHolder.progress
+                            val p = progressHolder.progress.coerceIn(0, 99)
                             if (p != lastProgress) {
                                 lastProgress = p
                                 onProgress?.invoke(p)
@@ -492,16 +492,16 @@ private suspend fun transform(
                 )
                 .setEncoderFactory(
                     DefaultEncoderFactory.Builder(context).setEnableFallback(true).setEnableFormatFallback(true)
-                        .setRequestedAudioEncoderSettings(AudioEncoderSettings.Builder().setBitrate(256_000).build()).setRequestedVideoEncoderSettings(
-                            VideoEncoderSettings.Builder().setBitrate(bitrate).setBitrateMode(MediaCodecInfo.EncoderCapabilities.BITRATE_MODE_CBR).build(),
+                        .setRequestedVideoEncoderSettings(
+                            VideoEncoderSettings.Builder().setBitrate(bitrate).build(),
                         )
                         .build(),
                 )
                 .addListener(object : Transformer.Listener {
                     override fun onCompleted(composition: Composition, exportResult: ExportResult) {
                         handler.removeCallbacks(progressRunnable)
-                        onProgress?.invoke(100)
-                        if (cont.isActive) cont.resume(true)
+                        val ok = exportResult.fileSizeBytes > 0 && validExport(out, expectedMs); if (ok) onProgress?.invoke(100)
+                        if (cont.isActive) cont.resume(ok)
                     }
 
                     override fun onError(
@@ -589,10 +589,10 @@ internal fun shareVideoIntent(context: Context, video: File): Intent? = runCatch
         .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
 }.getOrNull()
 
-/** Copies [video] into the device's Movies/BitChord, where a gallery will find it. */
+/** Copies [video] into the device's Movies/ShamsChord, where a gallery will find it. */
 internal suspend fun saveVideoToGallery(context: Context, video: File, label: String): Boolean =
     withContext(Dispatchers.IO) {
-        val name = "bitchord-lyrics-${label.replace(' ', '-').lowercase(Locale.ROOT)}.mp4"
+        if (!video.exists() || video.length() <= 0L) return@withContext false; val name = "shamschord-lyrics-${label.replace(' ', '-').lowercase(Locale.ROOT)}-${System.currentTimeMillis()}.mp4"
         runCatching {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
                 val resolver = context.contentResolver
@@ -601,7 +601,7 @@ internal suspend fun saveVideoToGallery(context: Context, video: File, label: St
                 val values = ContentValues().apply {
                     put(MediaStore.Video.Media.DISPLAY_NAME, name)
                     put(MediaStore.Video.Media.MIME_TYPE, VIDEO_MIME)
-                    put(MediaStore.Video.Media.RELATIVE_PATH, "${Environment.DIRECTORY_MOVIES}/BitChord")
+                    put(MediaStore.Video.Media.RELATIVE_PATH, "${Environment.DIRECTORY_MOVIES}/ShamsChord")
                     put(MediaStore.Video.Media.IS_PENDING, 1)
                 }
                 val uri: Uri = resolver.insert(MediaStore.Video.Media.EXTERNAL_CONTENT_URI, values)
@@ -624,7 +624,7 @@ internal suspend fun saveVideoToGallery(context: Context, video: File, label: St
                 }
             } else {
                 @Suppress("DEPRECATION")
-                val dir = File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_MOVIES), "BitChord")
+                val dir = File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_MOVIES), "ShamsChord")
                 dir.mkdirs()
                 video.copyTo(File(dir, name), overwrite = true)
             }

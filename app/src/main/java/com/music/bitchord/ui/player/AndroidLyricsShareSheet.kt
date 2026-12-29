@@ -142,7 +142,7 @@ internal fun AndroidLyricsShareSheet(
     var aspect by remember(request) { mutableStateOf(ShareAspect.PORTRAIT) }
     var tier by remember(request) { mutableStateOf(1080) }
     var fps by remember(request) { mutableStateOf(30) }
-    var quality by remember(request) { mutableStateOf(1) }
+    var quality by remember(request) { mutableStateOf(2) }
     var textScale by remember(request) { mutableFloatStateOf(1f) }
     var showTranslation by remember(request) { mutableStateOf(true) }
     var content by remember(request) { mutableStateOf(ShareContent.LYRICS_TRANSLATION) }
@@ -358,7 +358,7 @@ internal fun AndroidLyricsShareSheet(
             if (introSeconds > 0) {
                 ChipRow(
                     labels = listOf(
-                        "Star zoom", "Rose bloom", "Orb rise", "Window moon", "Birds fly-in",
+                        "Star zoom", "Circle zoom", "Rose bloom", "Orb rise", "Window moon", "Birds fly-in",
                         "Petals burst", "Vinyl spin-in", "Aurora sweep", "Hearts float-up",
                         "Title card",
                     ),

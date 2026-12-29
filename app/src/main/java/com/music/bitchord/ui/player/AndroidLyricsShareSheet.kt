@@ -147,6 +147,7 @@ internal fun AndroidLyricsShareSheet(
     var showTranslation by remember(request) { mutableStateOf(true) }
     var content by remember(request) { mutableStateOf(ShareContent.LYRICS_TRANSLATION) }
     var reveal by remember(request) { mutableStateOf(ShareReveal.WORD_BY_WORD) }
+    var visibleLines by remember(request) { mutableStateOf(3) }
     var translationScale by remember(request) { mutableFloatStateOf(1f) }
     var animSpeed by remember(request) { mutableFloatStateOf(1f) }
     var introSeconds by remember(request) { mutableStateOf(0) }
@@ -168,7 +169,7 @@ internal fun AndroidLyricsShareSheet(
         style = style, pattern = pattern, font = shareFont, colours = colours,
         aspect = aspect, customName = customName, showLogo = showLogo,
         uploadedVideo = uploadedVideo, backgroundImage = backgroundImage,
-        textScale = textScale, showTranslation = showTranslation, content = content, reveal = reveal,
+        textScale = textScale, showTranslation = showTranslation, content = content, reveal = reveal, visibleLines = visibleLines,
         translationScale = translationScale, animSpeed = animSpeed,
         introSeconds = introSeconds.coerceIn(0, 10), introType = introType, animation = shareAnimation,
     )
@@ -348,7 +349,12 @@ internal fun AndroidLyricsShareSheet(
                 onSelect = { content = ShareContent.entries[it]; haptics.play(Haptic.Tap) },
         )
         ChipRow(
-            labels = listOf("Word by word", "Full line"),
+            labels = listOf("3 lines", "5 lines", "7 lines"),
+                selected = listOf(3, 5, 7).indexOf(visibleLines),
+                onSelect = { visibleLines = listOf(3, 5, 7)[it]; haptics.play(Haptic.Tap) },
+            )
+            ChipRow(
+                labels = listOf("Word by word", "Full line"),
             selected = reveal.ordinal,
             onSelect = { reveal = ShareReveal.entries[it]; haptics.play(Haptic.Tap) },
         )
@@ -479,7 +485,7 @@ internal fun AndroidLyricsShareSheet(
                                 listOf(
                                     style.name, pattern.name, shareFont.name, colours.name, aspect.name,
                                     textScale, showTranslation, translationScale, animSpeed,
-                                    introSeconds, fadeSeconds, tier, fps, quality, content.name, shareAnimation.name, introType.name,
+                                    introSeconds, fadeSeconds, tier, fps, quality, content.name, shareAnimation.name, introType.name, visibleLines, reveal.name,
                                 ).joinToString("|"),
                             )
                             haptics.play(Haptic.Tap)
@@ -507,6 +513,8 @@ internal fun AndroidLyricsShareSheet(
                                 parts.getOrNull(14)?.let { content = ShareContent.valueOf(it) }
                                 parts.getOrNull(15)?.let { shareAnimation = ShareAnimation.valueOf(it) }
                                 parts.getOrNull(16)?.let { introType = ShareIntro.valueOf(it) }
+                                    parts.getOrNull(17)?.let { visibleLines = it.toInt().coerceIn(3, 7) }
+                                    parts.getOrNull(18)?.let { reveal = ShareReveal.valueOf(it) }
                             }
                             haptics.play(Haptic.Tap)
                         },

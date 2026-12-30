@@ -90,6 +90,7 @@ internal suspend fun lyricsCardPainter(
     creditName: String = BRAND,
     /** Animation/intro templates: one sung line (+ its Bengali) per card. */
     oneLinePerCard: Boolean = false,
+    reveal: ShareReveal = ShareReveal.WORD_BY_WORD,
 ): LyricsCardPainter = withContext(Dispatchers.Default) {
     val type = Fonts(context)
     val cover = card.artworkUrl?.let { loadBitmap(context, it) }
@@ -114,7 +115,7 @@ internal suspend fun lyricsCardPainter(
     if (!story && layouts.any { it.height != tallest }) {
         layouts = pages.map { layoutOf(it, tallest.toFloat()) }
     }
-    LyricsCardPainter(layouts.zip(pages) { layout, lines -> CardPage(layout, lines) })
+    LyricsCardPainter(layouts.zip(pages) { layout, lines -> CardPage(layout, lines) }, reveal = reveal)
 }
 
 /** One card of a share: its layout and the picked lines that landed on it. */
@@ -321,6 +322,7 @@ private fun layoutStory(
 internal class LyricsCardPainter internal constructor(
     /** The share's cards in order; the painter shows the one being sung. */
     private val pages: List<CardPage>,
+    private val reveal: ShareReveal = ShareReveal.WORD_BY_WORD,
 ) : SharePainter {
     /** How many cards the picked lines were dealt over. */
     override val pageCount: Int get() = pages.size
@@ -535,7 +537,7 @@ internal class LyricsCardPainter internal constructor(
         val distance = kotlin.math.abs(lineRank.toFloat() - activeRank)
         val alpha = row.paint.alpha * falloffAt(distance)
         val start = line.startMs ?: timing?.timeMs ?: 0L
-        val swept = timing != null && timing.isWordSynced
+        val swept = timing != null && timing.isWordSynced && reveal == ShareReveal.WORD_BY_WORD
 
         if (!swept) {
             // No word timings (or a script the sweep can't follow): the line

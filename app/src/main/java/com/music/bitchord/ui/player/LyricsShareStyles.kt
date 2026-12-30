@@ -153,6 +153,7 @@ internal data class ShareStyleOptions(
     val showTranslation: Boolean = true,
     val content: ShareContent = ShareContent.LYRICS_TRANSLATION,
     val reveal: ShareReveal = ShareReveal.WORD_BY_WORD,
+    val visibleLines: Int = 3,
     /** Translation size multiplier relative to its base (0.7–1.5). */
     val translationScale: Float = 1f,
     /** Word-pop / scroll animation speed multiplier. */
@@ -419,7 +420,7 @@ private class StylePainter(
     ): Float {
         val sub = line.subText?.takeIf { it.isNotBlank() } ?: return 0f
         val sp = textPaint(subSize, color).apply { typeface = cachedTranslationTypeface; setShadowLayer(subSize * 0.07f, 0f, subSize * 0.03f, 0x80000000) }
-        val reveal = if (options.reveal == ShareReveal.FULL_LINE || (!still && lines.indexOf(line) == activeIndex(at) + 1)) 1f else subReveal(line, at, still)
+        val reveal = if (options.reveal == ShareReveal.FULL_LINE || (!still && lines.indexOf(line) in (activeIndex(at) + 1)..(activeIndex(at) + options.visibleLines / 2))) 1f else subReveal(line, at, still)
         val words = sub.split(' ').filter { it.isNotEmpty() }
         if (words.isEmpty()) return 0f
         val space = sp.measureText(" ")
@@ -604,7 +605,7 @@ private class StylePainter(
                 if (cx + ww > x + maxW && cx > x) { cx = x; baseline += size * 1.22f }
                 val sung = at >= word.startMs
                 val partial = if (sung && at < word.endMs) 0.75f else 1f
-                p.alpha = (255 * baseAlpha * (if (sung) partial else if (lines.indexOf(line) == activeIndex(at) + 1) 1f else 0f)).roundToInt()
+                p.alpha = (255 * baseAlpha * (if (sung) partial else if (lines.indexOf(line) in (activeIndex(at) + 1)..(activeIndex(at) + options.visibleLines / 2)) 1f else 0f)).roundToInt()
                 canvas.drawText(word.text, cx, baseline, p)
                 cx += ww + space
             }
@@ -711,7 +712,7 @@ private class StylePainter(
         // Smooth scroll: fractional index easing into the active line.
         // One-line (animation/intro) mode: no scroll, only the active line.
         val frac = if (options.oneLinePerCard) active.toFloat() else fractionalIndex(at, active)
-        val anchorY = if (options.oneLinePerCard) height * 0.38f else height * 0.30f
+        
         // Dark scrim behind the lyrics column so text/Bengali stay readable
         // over bright cover art at any size.
         rounded(canvas, RectF(lx - 36f, 48f, width - 40f, height - 48f), 36f, 0xFF000000.toInt(), 150)
@@ -724,14 +725,20 @@ private class StylePainter(
         // Cumulative stacking by measured height: a two-row line plus its
         // translation pushes the next line down instead of overlapping it.
         val heights = lines.map { measureLyricBlock(it, lw, size) + 34f }
+        val anchorY = height / 2f - (heights.getOrNull(active) ?: 0f) / 2f
         val tops = FloatArray(lines.size)
         var acc = anchorY
         for (i in active until lines.size) { tops[i] = acc; acc += heights[i] }
         acc = anchorY
         for (i in active - 1 downTo 0) { acc -= heights[i]; tops[i] = acc }
+        
+        
+        
+        
         val scrollShift = (frac - active) * (heights.getOrNull(active) ?: 0f)
         lines.forEachIndexed { i, line ->
             if (options.oneLinePerCard && i != active) return@forEachIndexed
+            if (i !in (active - options.visibleLines / 2)..(active + options.visibleLines / 2)) return@forEachIndexed
             val y = tops[i] - scrollShift
             if (y < -heights[i] || y > height) return@forEachIndexed
             val dist = abs(i - frac)
@@ -950,21 +957,25 @@ private class StylePainter(
         val frac = if (options.oneLinePerCard) active.toFloat() else fractionalIndex(at, active)
         val areaTop = card.top + pad
         val areaH = footer.top - areaTop - 20f
-        val anchorY = areaTop + areaH * 0.42f
+        
         canvas.save()
         canvas.clipRect(card.left + 8f, areaTop - 30f, card.right - 8f, footer.top - 8f)
         var size = 62f * options.textScale
         val tallestBlock = lines.maxOfOrNull { measureLyricBlock(it, card.width() - pad * 2, size) } ?: 0f
         size *= fitScaleFactor(tallestBlock, areaH * 0.72f)
         val heights = lines.map { measureLyricBlock(it, card.width() - pad * 2, size) + 40f }
-        val tops = FloatArray(lines.size)
-        var acc = anchorY
-        for (i in active until lines.size) { tops[i] = acc; acc += heights[i] }
-        acc = anchorY
-        for (i in active - 1 downTo 0) { acc -= heights[i]; tops[i] = acc }
-        val shift = (frac - active) * (heights.getOrNull(active) ?: 0f)
+        val anchorY = areaTop + areaH / 2f - (heights.getOrNull(active) ?: 0f) / 2f
+        val step = max(areaH / options.visibleLines, heights.maxOrNull() ?: 0f)
+        val tops = FloatArray(lines.size) { anchorY + (it - active) * step }
+        val shift = (frac - active) * step
+        
+        
+        
+        
+        
         lines.forEachIndexed { i, line ->
             if (options.oneLinePerCard && i != active) return@forEachIndexed
+            if (i !in (active - options.visibleLines / 2)..(active + options.visibleLines / 2)) return@forEachIndexed
             val y = tops[i] - shift
             if (y < areaTop - heights[i] || y > footer.top) return@forEachIndexed
             drawLyricBlock(canvas, line, card.left + pad, y, card.width() - pad * 2, size, Color.WHITE, at, still)

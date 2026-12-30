@@ -1030,8 +1030,34 @@ private class StylePainter(
             val fade = if (still) 1f else ((at - (line.startMs ?: at)) * options.animSpeed / 400f).coerceIn(0f, 1f)
             lp.alpha = (255 * (0.25f + 0.75f * fade)).roundToInt()
             var y = rect.top + rect.height() * 0.34f
-            for (rowText in wrap(line.text, lp, rect.width() - 170f)) {
-                canvas.drawText(rowText, rect.left + 72f, y - lp.ascent(), lp)
+            val reveal = if (options.reveal == ShareReveal.FULL_LINE || still) 1f else subReveal(line, at, still)
+            val origWords = line.text.split(' ').filter { it.isNotEmpty() }
+            val spaceW = lp.measureText(" ")
+            val maxW = rect.width() - 170f
+            val origRows = mutableListOf<List<Int>>()
+            var origRow = mutableListOf<Int>()
+            var origRowW = 0f
+            origWords.forEachIndexed { i, word ->
+                val w = lp.measureText(word)
+                val add = if (origRow.isEmpty()) w else spaceW + w
+                if (origRow.isNotEmpty() && origRowW + add > maxW) { origRows += origRow; origRow = mutableListOf(); origRowW = 0f }
+                if (origRow.isNotEmpty()) origRowW += spaceW
+                origRow += i; origRowW += w
+            }
+            if (origRow.isNotEmpty()) origRows += origRow
+            val baseAlpha = 0.25f + 0.75f * fade
+            for (indices in origRows) {
+                var x = rect.left + 72f
+                for (i in indices) {
+                    val a = when {
+                        reveal >= (i + 1).toFloat() / origWords.size -> 1f
+                        reveal > i.toFloat() / origWords.size -> 0.65f
+                        else -> 0f
+                    }
+                    lp.alpha = (255 * baseAlpha * a).roundToInt()
+                    canvas.drawText(origWords[i], x, y - lp.ascent(), lp)
+                    x += lp.measureText(origWords[i]) + spaceW
+                }
                 y += size * 1.28f
             }
             val sub = line.subText

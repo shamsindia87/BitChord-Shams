@@ -191,6 +191,8 @@ private fun LyricsProviderRow(
             }
         }
         Spacer(Modifier.width(13.dp))
+        LyricsColourButton()
+        Spacer(Modifier.width(13.dp))
         Column(Modifier.weight(1f)) {
             Text(
                 text = source.label,
@@ -209,5 +211,58 @@ private fun LyricsProviderRow(
                 overflow = TextOverflow.Ellipsis,
             )
         }
+    }
+}
+
+
+@Composable
+private fun LyricsColourButton() {
+    val open = androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(false) }
+    androidx.compose.foundation.layout.Column(
+        modifier = Modifier.width(58.dp).clickable { open.value = true }.padding(vertical = 2.dp),
+        horizontalAlignment = androidx.compose.ui.Alignment.CenterHorizontally,
+    ) {
+        Text(text = "Aa", color = PlayerColours.activeColour(), fontSize = 17.sp, fontWeight = androidx.compose.ui.text.font.FontWeight.Bold)
+        Text(text = "Lyrics colour", color = PlayerColours.controlsColour(), fontSize = 8.sp, maxLines = 1)
+    }
+    if (open.value) {
+        androidx.compose.material3.AlertDialog(
+            onDismissRequest = { open.value = false },
+            title = { Text("Lyrics colour") },
+            text = {
+                androidx.compose.foundation.layout.Column {
+                    LyricsColourSection("Active word/line colour", PlayerColours.Target.ACTIVE_LYRICS)
+                    Spacer(Modifier.height(18.dp))
+                    LyricsColourSection("Inactive line colour", PlayerColours.Target.INACTIVE_LYRICS)
+                }
+            },
+            confirmButton = { androidx.compose.material3.TextButton(onClick = { open.value = false }) { Text("Done") } },
+        )
+    }
+}
+
+@Composable
+private fun LyricsColourSection(label: String, target: PlayerColours.Target) {
+    val hex = androidx.compose.runtime.remember(target) { androidx.compose.runtime.mutableStateOf("") }
+    Text(label, fontWeight = androidx.compose.ui.text.font.FontWeight.Bold)
+    Spacer(Modifier.height(6.dp))
+    androidx.compose.foundation.layout.Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+        androidx.compose.material3.TextButton(onClick = { PlayerColours.update(target, PlayerColours.AUTO) }) { Text("Auto") }
+        for (preset in PlayerColours.presets.take(6)) {
+            Box(Modifier.size(26.dp).padding(2.dp).background(PlayerColours.parse(preset.second) ?: androidx.compose.ui.graphics.Color.Gray, androidx.compose.foundation.shape.CircleShape).border(1.dp, androidx.compose.ui.graphics.Color.Gray, androidx.compose.foundation.shape.CircleShape).clickable { PlayerColours.update(target, preset.second) })
+        }
+    }
+    androidx.compose.foundation.layout.Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+        for (preset in PlayerColours.presets.drop(6).take(7)) {
+            Box(Modifier.size(26.dp).padding(2.dp).background(PlayerColours.parse(preset.second) ?: androidx.compose.ui.graphics.Color.Gray, androidx.compose.foundation.shape.CircleShape).border(1.dp, androidx.compose.ui.graphics.Color.Gray, androidx.compose.foundation.shape.CircleShape).clickable { PlayerColours.update(target, preset.second) })
+        }
+    }
+    Spacer(Modifier.height(6.dp))
+    androidx.compose.foundation.layout.Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+        androidx.compose.material3.OutlinedTextField(value = hex.value, onValueChange = { hex.value = it }, label = { Text("Custom HEX") }, placeholder = { Text("#RRGGBB") }, singleLine = true, modifier = Modifier.width(150.dp))
+        androidx.compose.material3.TextButton(onClick = {
+            val v = hex.value.trim().removePrefix("#")
+            if (v.length == 6 && v.all { it in '0'..'9' || it in 'a'..'f' || it in 'A'..'F' }) PlayerColours.update(target, "#" + v.uppercase())
+        }) { Text("Apply") }
     }
 }

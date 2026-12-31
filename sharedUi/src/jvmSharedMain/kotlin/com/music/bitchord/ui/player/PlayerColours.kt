@@ -13,6 +13,7 @@ import androidx.compose.ui.graphics.Color
  * cover. Persistence lives in AppSettings, which pushes values in here.
  */
 object PlayerColours {
+    fun contrastColour(): Color = readableOn(manualBackgroundColour() ?: solidBackground ?: Color.Black)
     const val AUTO = "AUTO"
 
     enum class Target(val label: String) {
@@ -102,20 +103,20 @@ object PlayerColours {
 
     fun manualBackgroundColour(): Color? = parse(palette.background)
     val isAutoBackground: Boolean get() = manualBackgroundColour() == null
-    fun backgroundColour(autoDominant: Color? = null): Color? =
-        manualBackgroundColour() ?: autoDominant
+    fun backgroundColour(autoDominant: Color? = null): Color =
+        manualBackgroundColour() ?: autoDominant ?: solidBackground ?: Color.Black
 
     fun activeColour(alpha: Float = 1f): Color =
-        parse(palette.activeLyrics) ?: Color.White.copy(alpha = alpha)
+        parse(palette.activeLyrics) ?: contrastColour().copy(alpha = alpha)
 
     fun hasChosenInactiveLyrics(): Boolean = parse(palette.inactiveLyrics) != null
     fun hasChosenControls(): Boolean = parse(palette.controls) != null
     fun chosenControlsColour(): Color? = parse(palette.controls)
     fun inactiveColour(alpha: Float = 1f): Color =
-        parse(palette.inactiveLyrics) ?: Color.White.copy(alpha = alpha)
+        parse(palette.inactiveLyrics) ?: contrastColour().copy(alpha = alpha)
 
     fun progressColour(alpha: Float = 1f): Color =
-        parse(palette.progress) ?: Color.White.copy(alpha = alpha)
+        parse(palette.progress) ?: contrastColour().copy(alpha = alpha)
 
     fun controlsColour(alpha: Float = 1f): Color =
         parse(palette.controls) ?: readableOn(solidBackground ?: Color.Black).copy(alpha = alpha)

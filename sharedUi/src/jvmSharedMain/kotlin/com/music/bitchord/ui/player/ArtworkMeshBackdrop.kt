@@ -246,6 +246,9 @@ internal fun FullArtworkBlurBackdrop(
     image: ImageBitmap?, modifier: Modifier, mix: AutoMixAmbientMix?, currentIsOutgoing: Boolean,
     immediate: Boolean = false,
 ) {
+    val solid = PlayerColours.backgroundColour(remember(image) { exactDominantColour(image) })
+    SolidColourBackdrop(solid, modifier)
+    return
     Box(modifier = modifier.fillMaxSize().background(FallbackBackdrop)) {
         val history = remember { BlurLayers() }
         val heldTarget = remember(mix) {
@@ -1039,14 +1042,28 @@ fun SolidColourBackdrop(colour: Color, modifier: Modifier = Modifier) {
 
 internal fun exactDominantColour(bitmap: ImageBitmap?): Color? {
     if (bitmap == null) return null
+    val colors = IntArray(bitmap.width * bitmap.height)
+    bitmap.readPixels(colors)
     val counts = HashMap<Int, Int>()
-    var best = 0; var bestCount = 0
-    for (px in bitmap.argbPixels()) {
-        if ((px ushr 24) < 128) continue
-        val rgb = px and 0xFFFFFF
-        val n = (counts[rgb] ?: 0) + 1
-        counts[rgb] = n
-        if (n > bestCount) { bestCount = n; best = rgb }
+    for (c in colors) {
+        if ((c ushr 24) == 0) continue
+        val rgb = c and 0xFFFFFF
+        counts[rgb] = (counts[rgb] ?: 0) + 1
     }
-    return if (bestCount == 0) null else Color(0xFF000000.toInt() or best)
+    if (counts.isEmpty()) return null
+    var best = 0; var bestScore = -1.0; var fallback = 0; var fallbackCount = -1
+    for ((rgb, count) in counts) {
+        if (count > fallbackCount) { fallbackCount = count; fallback = rgb }
+        val r = (rgb shr 16) and 0xFF; val g = (rgb shr 8) and 0xFF; val b = rgb and 0xFF
+        val max = maxOf(r, g, b); val min = minOf(r, g, b); val chroma = max - min
+        if (chroma < 28) continue
+        if (max > 242 && min > 200) continue
+        if (max < 24) continue
+        val saturation = chroma.toDouble() / maxOf(1, max)
+        if (saturation < 0.18) continue
+        val score = count.toDouble() * (0.35 + saturation) * (chroma / 255.0)
+        if (score > bestScore) { bestScore = score; best = rgb }
+    }
+    val chosen = if (bestScore >= 0) best else fallback
+    return Color(0xFF000000.toInt() or chosen)
 }

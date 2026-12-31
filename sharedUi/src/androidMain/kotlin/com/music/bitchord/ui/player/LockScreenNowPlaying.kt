@@ -141,7 +141,7 @@ private fun LockCredits(song: Song) {
         MarqueeText(
             text = song.title,
             style = MaterialTheme.typography.titleLarge.copy(fontSize = LOCK_CREDIT_SIZE),
-            color = Color.White,
+            color = PlayerColours.progressColour(),
             leading = if (song.isExplicit == true) {
                 { ExplicitBadge(color = artistColor) }
             } else {
@@ -187,10 +187,10 @@ private fun LockScrubber(positionMs: () -> Long, durationMs: Long, onSeek: (Long
             },
             idleHeight = 6.dp,
             activeHeight = 11.dp,
-            vibrant = ink != null,
-            activeColor = ink?.active ?: Color.White.copy(alpha = 0.92f),
-            inactiveColor = ink?.inactive ?: Color.White.copy(alpha = 0.26f),
-            markerColor = ink?.marker ?: Color.White.copy(alpha = 0.5f),
+            vibrant = ink != null && !PlayerColours.hasCustom(),
+            activeColor = PlayerColours.parse(PlayerColours.palette.activeLyrics)?.copy(alpha = 0.92f) ?: ink?.active ?: Color.White.copy(alpha = 0.92f),
+            inactiveColor = PlayerColours.parse(PlayerColours.palette.inactiveLyrics)?.copy(alpha = 0.26f) ?: ink?.inactive ?: Color.White.copy(alpha = 0.26f),
+            markerColor = PlayerColours.parse(PlayerColours.palette.progress)?.copy(alpha = 0.5f) ?: ink?.marker ?: Color.White.copy(alpha = 0.5f),
             modifier = Modifier.weight(1f).padding(horizontal = 8.dp),
         )
         Text(
@@ -245,7 +245,7 @@ private fun LockTransport(
                 onClick = onToggleLike,
                 haptic = if (liked) Haptic.ToggleOff else Haptic.ToggleOn,
                 iconSize = 25.dp,
-                vibrant = true,
+                vibrant = !PlayerColours.hasCustom(),
             )
         } else {
             Spacer(Modifier.size(34.dp))
@@ -294,7 +294,7 @@ private fun LockTransport(
             contentDescription = stringResource(if (lyricsOpen) Res.string.close_lyrics else Res.string.open_lyrics),
             onClick = onToggleLyrics,
             highlighted = lyricsOpen,
-            vibrant = true,
+            vibrant = !PlayerColours.hasCustom(),
         )
     }
 }

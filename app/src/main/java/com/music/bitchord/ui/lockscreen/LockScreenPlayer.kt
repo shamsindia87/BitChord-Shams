@@ -26,6 +26,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import com.music.bitchord.ui.player.lockScreenCoverRequest
+import com.music.bitchord.ui.player.PlayerColours
 import com.music.bitchord.ui.player.lockScreenRendition
 import androidx.compose.ui.geometry.Size
 import kotlin.math.ceil
@@ -251,7 +252,7 @@ internal fun LockScreenPlayer(
     BoxWithConstraints(
         Modifier
             .fillMaxSize()
-            .background(Color.Black)
+            .background(PlayerColours.backgroundColour() ?: Color.Black)
             .pointerInput(unlockPx) {
                 // Anywhere on the screen, as long as the drag is mostly upward
                 // and nothing under it (the scrubber) has taken it first.
@@ -549,6 +550,7 @@ private fun LockScreenSleeve(
  */
 @Composable
 private fun SleeveBackdrop(blur: ImageBitmap?, frame: ImageBitmap?, modifier: Modifier = Modifier) {
+    PlayerColours.backgroundColour()?.let { Box(modifier.background(it)); return }
     Box(modifier) {
         FullArtworkBlurBackdrop(blur, Modifier.fillMaxSize())
         val frameAlpha by animateFloatAsState(if (frame != null) 1f else 0f, tween(450), label = "lockLiveBackdrop")

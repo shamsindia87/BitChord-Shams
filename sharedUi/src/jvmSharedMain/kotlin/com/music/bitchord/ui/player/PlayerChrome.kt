@@ -38,7 +38,7 @@ private const val CHROME_ALPHA_DROP = 0.15f
 @Composable
 @ReadOnlyComposable
 internal fun chromeWhite(alpha: Float): Color =
-    Color.White.copy(alpha = if (LocalPlayerChrome.current) alpha - CHROME_ALPHA_DROP else alpha)
+    PlayerColours.controlsColour(if (LocalPlayerChrome.current && !PlayerColours.hasCustom()) alpha - CHROME_ALPHA_DROP else alpha)
 
 /**
  * What [vibrantChrome] content is drawn in: a neutral ink, so the hue is all the backdrop's.
@@ -62,7 +62,7 @@ private const val VIBRANT_CHROME_FLOOR = 0.12f
  * stays solid white under it: the effect is in content drawn below full strength.
  */
 fun Modifier.additiveChrome(enabled: Boolean): Modifier =
-    if (!enabled) {
+    if (!enabled || PlayerColours.hasCustom()) {
         this
     } else {
         drawWithCache {
@@ -80,7 +80,7 @@ fun Modifier.additiveChrome(enabled: Boolean): Modifier =
  * Where the platform has no dodge the ink is added instead, as [additiveChrome].
  */
 fun Modifier.vibrantChrome(enabled: Boolean): Modifier =
-    if (!enabled || !BlendMode.ColorDodge.isSupported()) {
+    if (!enabled || PlayerColours.hasCustom() || !BlendMode.ColorDodge.isSupported()) {
         additiveChrome(enabled)
     } else {
         drawWithCache {

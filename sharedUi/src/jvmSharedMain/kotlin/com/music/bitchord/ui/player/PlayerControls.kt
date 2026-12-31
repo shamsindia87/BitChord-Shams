@@ -2435,7 +2435,7 @@ private fun LosslessLabel(
         horizontalArrangement = Arrangement.Center,
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        val tint = if (dodged) brightRowInk() else chromeWhite(if (animated) 0.7f else 0.45f)
+        val tint = if (dodged) brightRowInk() else PlayerColours.progressColour(if (animated) 0.7f else 0.45f)
         // At the drawable's own size — the wave is wide, the double-D
         // nearly square, and one box squashed one of them.
         Icon(
@@ -2454,7 +2454,7 @@ private fun LosslessLabel(
                     fontWeight = FontWeight.Medium,
                     fontSize = (MaterialTheme.typography.labelMedium.fontSize.value + BADGE_SIZE_BUMP).sp,
                 ),
-                color = if (dodged) brightRowInk() else chromeWhite(0.45f),
+                color = if (dodged) brightRowInk() else PlayerColours.progressColour(0.45f),
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
@@ -2495,7 +2495,7 @@ private fun ShimmerText(
         label = "lossless-shimmer-progress",
     )
     val tint = Color.White.copy(alpha = if (LocalPlayerChrome.current) CHROME_FULL_ALPHA else 1f)
-    val baseColor = chromeWhite(baseAlpha)
+    val baseColor = PlayerColours.progressColour(baseAlpha)
     // The glyphs are laid out and drawn once, in the plain tint, and the moving
     // band is painted over them in the draw phase with SrcIn — which keeps the
     // glyphs' coverage and takes the gradient's colour, the same pixels a

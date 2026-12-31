@@ -1696,6 +1696,15 @@ fun SettingsScreen(
             }
         }
 
+        if (shows(SettingsCategory.LYRICS)) SearchableSettingsGroup(
+            search,
+            header = "Lyrics Player colours",
+            footer = "Background Auto follows the album cover. Picked lyric, progress and control colours are solid and never change with the cover, in the main player and on the lockscreen.",
+        ) {
+            row("Player colours", "lyrics", "player", "colours", "colors", "background", "active", "inactive", "progress", "controls", "lockscreen", "hex") {
+                PlayerColourSettings()
+            }
+        }
         if (shows(SettingsCategory.LOCK_SCREEN)) SearchableSettingsGroup(
             search,
             header = stringResource(R.string.lock_screen),

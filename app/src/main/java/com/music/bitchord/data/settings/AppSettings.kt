@@ -26,6 +26,7 @@ import com.music.bitchord.playback.AutoMixVisualFeed
 import com.music.bitchord.playback.EqLayout
 import com.music.bitchord.playback.EqualizerPreset
 import com.music.bitchord.ui.player.AutoMixArtworkPreferences
+import com.music.bitchord.ui.player.PlayerColours
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.serialization.json.Json
@@ -547,6 +548,11 @@ object AppSettings {
      * "display over other apps" access to start from the background.
      */
     val lockScreenPlayer = MutableStateFlow(false)
+    val playerBackgroundColour = MutableStateFlow(PlayerColours.AUTO)
+    val playerActiveLyricsColour = MutableStateFlow(PlayerColours.AUTO)
+    val playerInactiveLyricsColour = MutableStateFlow(PlayerColours.AUTO)
+    val playerProgressColour = MutableStateFlow(PlayerColours.AUTO)
+    val playerControlsColour = MutableStateFlow(PlayerColours.AUTO)
 
     /** Bring the lock screen player up for a paused track too, not only one that is playing. */
     val lockScreenWhenPaused = MutableStateFlow(false)
@@ -1166,6 +1172,18 @@ object AppSettings {
      * each open of the encrypted store is a keystore round trip, and a second
      * one here was a measurable slice of cold start.
      */
+    fun setPlayerColour(target: PlayerColours.Target, value: String) {
+        val clean = if (value == PlayerColours.AUTO || PlayerColours.isValidHex(value)) value else PlayerColours.AUTO
+        when (target) {
+            PlayerColours.Target.BACKGROUND -> { playerBackgroundColour.value = clean; prefs.edit().putString(KEY_PLAYER_BG_COLOUR, clean).apply() }
+            PlayerColours.Target.ACTIVE_LYRICS -> { playerActiveLyricsColour.value = clean; prefs.edit().putString(KEY_PLAYER_ACTIVE_COLOUR, clean).apply() }
+            PlayerColours.Target.INACTIVE_LYRICS -> { playerInactiveLyricsColour.value = clean; prefs.edit().putString(KEY_PLAYER_INACTIVE_COLOUR, clean).apply() }
+            PlayerColours.Target.PROGRESS -> { playerProgressColour.value = clean; prefs.edit().putString(KEY_PLAYER_PROGRESS_COLOUR, clean).apply() }
+            PlayerColours.Target.CONTROLS -> { playerControlsColour.value = clean; prefs.edit().putString(KEY_PLAYER_CONTROLS_COLOUR, clean).apply() }
+        }
+        PlayerColours.update(target, clean)
+    }
+
     fun init(context: Context, authStore: AuthStore) {
         prefs = context.getSharedPreferences("bitchord_settings", Context.MODE_PRIVATE)
         this.authStore = authStore
@@ -1351,6 +1369,12 @@ object AppSettings {
         lockScreenTallArtwork.value = prefs.getBoolean(KEY_LOCK_SCREEN_TALL_ARTWORK, true)
         lockScreenQuickActions.value = prefs.getBoolean(KEY_LOCK_SCREEN_QUICK_ACTIONS, true)
         lockScreenKeepAwake.value = prefs.getBoolean(KEY_LOCK_SCREEN_KEEP_AWAKE, false)
+        playerBackgroundColour.value = prefs.getString(KEY_PLAYER_BG_COLOUR, PlayerColours.AUTO) ?: PlayerColours.AUTO
+        playerActiveLyricsColour.value = prefs.getString(KEY_PLAYER_ACTIVE_COLOUR, PlayerColours.AUTO) ?: PlayerColours.AUTO
+        playerInactiveLyricsColour.value = prefs.getString(KEY_PLAYER_INACTIVE_COLOUR, PlayerColours.AUTO) ?: PlayerColours.AUTO
+        playerProgressColour.value = prefs.getString(KEY_PLAYER_PROGRESS_COLOUR, PlayerColours.AUTO) ?: PlayerColours.AUTO
+        playerControlsColour.value = prefs.getString(KEY_PLAYER_CONTROLS_COLOUR, PlayerColours.AUTO) ?: PlayerColours.AUTO
+        PlayerColours.setAll(playerBackgroundColour.value, playerActiveLyricsColour.value, playerInactiveLyricsColour.value, playerProgressColour.value, playerControlsColour.value)
         reduceAnimation.value = prefs.getBoolean(KEY_REDUCE_ANIMATION, false)
         onboardingComplete.value = prefs.getBoolean(KEY_ONBOARDING_COMPLETE, false)
         highPerformanceMode.value = prefs.getBoolean(KEY_HIGH_PERFORMANCE_MODE, false)
@@ -2975,6 +2999,11 @@ object AppSettings {
     private const val KEY_LOCK_SCREEN_TALL_ARTWORK = "lock_screen_tall_artwork"
     private const val KEY_LOCK_SCREEN_QUICK_ACTIONS = "lock_screen_quick_actions"
     private const val KEY_LOCK_SCREEN_KEEP_AWAKE = "lock_screen_keep_awake"
+    private const val KEY_PLAYER_BG_COLOUR = "player_background_colour"
+    private const val KEY_PLAYER_ACTIVE_COLOUR = "player_active_lyrics_colour"
+    private const val KEY_PLAYER_INACTIVE_COLOUR = "player_inactive_lyrics_colour"
+    private const val KEY_PLAYER_PROGRESS_COLOUR = "player_progress_colour"
+    private const val KEY_PLAYER_CONTROLS_COLOUR = "player_controls_colour"
     private const val KEY_CACHE_LIMIT = "audio_cache_limit_bytes"
     private const val KEY_REDUCE_ANIMATION = "reduce_animation"
     private const val KEY_ONBOARDING_COMPLETE = "onboarding_complete"

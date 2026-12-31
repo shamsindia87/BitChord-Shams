@@ -447,6 +447,7 @@ internal fun ArtworkMeshBackdrop(
      */
     live: Boolean = false,
 ) {
+    PlayerColours.backgroundColour()?.let { Box(modifier.background(it)); return }
     val reduceAnimation by PlayerSettings.reduceAnimation.collectAsStateWithLifecycle()
     val following by rememberUpdatedState(live)
 

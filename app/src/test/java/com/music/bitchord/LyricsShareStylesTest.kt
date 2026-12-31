@@ -140,7 +140,7 @@ class LyricsShareStylesTest {
         val words = listOf(1000L, 1500L, 2000L, 2500L)
         assertEquals(0f, subRevealFraction(1000L, 3000L, words, 500L))
         assertEquals(0.3f, subRevealFraction(1000L, 3000L, words, 1600L), 0.001f)
-        assertEquals(1f, subRevealFraction(1000L, 3000L, words, 2600L))
+        assertEquals(0.8f, subRevealFraction(1000L, 3000L, words, 2600L), 0.001f); assertEquals(1.0f, subRevealFraction(1000L, 3000L, words, 3000L), 0.001f)
         // No word timings: proportional to line time.
         assertEquals(0.5f, subRevealFraction(1000L, 3000L, emptyList(), 2000L), 0.001f)
     }

@@ -222,7 +222,7 @@ internal suspend fun exportLyricsVideo(
                 .setFrameRate(fps)
                 .setEffects(Effects(emptyList(), listOf(fit(width, height))))
                 .build()
-            return transform(context, EditedMediaItemSequence.Builder(still).build(), audio, overlay, out, exportBitrate(tier, fps, quality), scaledFadeMs, scaledLengthMs, onProgress, songSpeed, pitchSemitones)
+            return transform(context, EditedMediaItemSequence.Builder(still).build(), audio, overlay, out, exportBitrate(tier, fps, quality), scaledFadeMs, songSpeed, pitchSemitones, scaledLengthMs, onProgress)
         }
         for (url in urls.orEmpty()) {
             val item = EditedMediaItem.Builder(MediaItem.fromUri(url))
@@ -238,7 +238,7 @@ internal suspend fun exportLyricsVideo(
                 val repeats = ceil(scaledLengthMs / length.toDouble()).toInt().coerceAtLeast(1)
                 EditedMediaItemSequence.Builder(List(repeats) { item }).build()
             }
-            if (transform(context, video, audio, overlay, out, exportBitrate(tier, fps, quality), scaledFadeMs, scaledLengthMs, onProgress, songSpeed, pitchSemitones)) return true
+            if (transform(context, video, audio, overlay, out, exportBitrate(tier, fps, quality), scaledFadeMs, songSpeed, pitchSemitones, scaledLengthMs, onProgress)) return true
         }
         return false
     }
@@ -290,7 +290,7 @@ private class SyncedOverlay(
     private val painter: SharePainter,
     private val timeline: ShareTimeline?,
     width: Int,
-    height: Int,
+    height: Int, private val songSpeed: Float = 1f,
 ) : BitmapOverlay() {
     private val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
     private var drawnAt: Long? = Long.MIN_VALUE
@@ -438,7 +438,7 @@ private fun validExport(out: File, expectedMs: Long): Boolean { if (!out.exists(
                     )
                     .build(),
             )
-                .setRemoveVideo(true).setSpeed(songSpeed)
+                .setRemoveVideo(true).setSpeed(androidx.media3.common.audio.SpeedParameters(songSpeed))
                 .build()
         }
         sequences += EditedMediaItemSequence.Builder(pieces).build()

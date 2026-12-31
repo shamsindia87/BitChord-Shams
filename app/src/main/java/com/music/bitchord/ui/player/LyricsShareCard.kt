@@ -583,8 +583,8 @@ internal class LyricsCardPainter internal constructor(
         // How far the sweep has got, in this row's own characters.
         val revealedInLine = if (row.isSub) {
             val lead = timing.text.length.coerceAtLeast(1)
-            if (timing.isWordSynced) (timing.revealedChars(positionMs) / lead).coerceIn(0f, 1f) * (line.subText?.length ?: 0) else ((positionMs - timing.startMs).toFloat() / (timing.endMs - timing.startMs).coerceAtLeast(1)).coerceIn(0f, 1f) * (line.subText?.length ?: 0)
-        } else { if (timing.isWordSynced) timing.revealedChars(positionMs) else ((positionMs - timing.startMs).toFloat() / (timing.endMs - timing.startMs).coerceAtLeast(1)).coerceIn(0f, 1f) * line.text.length
+            if (timing.isWordSynced) (timing.revealedChars(positionMs) / lead).coerceIn(0f, 1f) * (line.subText?.length ?: 0) else ((positionMs - start).toFloat() / (timing.endMs - start).coerceAtLeast(1)).coerceIn(0f, 1f) * (line.subText?.length ?: 0)
+        } else { if (timing.isWordSynced) timing.revealedChars(positionMs) else ((positionMs - start).toFloat() / (timing.endMs - start).coerceAtLeast(1)).coerceIn(0f, 1f) * line.text.length
         }
         val revealed = (revealedInLine - row.start).coerceIn(0f, row.text.length.toFloat())
         val sung = positionMs >= timing.endMs

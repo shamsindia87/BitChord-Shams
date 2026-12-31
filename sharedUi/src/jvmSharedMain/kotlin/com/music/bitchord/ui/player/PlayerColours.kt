@@ -32,6 +32,7 @@ object PlayerColours {
     )
 
     var palette by mutableStateOf(Palette())
+    var solidBackground by mutableStateOf<Color?>(null)
         private set
 
     /** The 16 solid preset colours offered for every target. */

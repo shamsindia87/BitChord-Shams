@@ -190,7 +190,7 @@ private fun LockScrubber(positionMs: () -> Long, durationMs: Long, onSeek: (Long
             vibrant = false,
             activeColor = PlayerColours.parse(PlayerColours.palette.activeLyrics)? ?: ink?.active ?: Color.White,
             inactiveColor = PlayerColours.parse(PlayerColours.palette.inactiveLyrics)? ?: ink?.inactive ?: Color.White,
-            markerColor = PlayerColours.parse(PlayerColours.palette.progress)?.copy(alpha = 0.5f) ?: ink?.marker ?: Color.White.copy(alpha = 0.5f),
+            markerColor = (PlayerColours.parse(PlayerColours.palette.progress)?.copy(alpha = 0.5f) ?: ink?.marker) ?: Color.White.copy(alpha = 0.5f),
             modifier = Modifier.weight(1f).padding(horizontal = 8.dp),
         )
         Text(

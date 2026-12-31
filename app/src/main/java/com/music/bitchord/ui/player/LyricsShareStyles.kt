@@ -73,7 +73,7 @@ internal fun introProgress(firstStartMs: Long, introSeconds: Int, atMs: Long): F
  * original: by sung-word count when word timings exist, else by line time.
  * Pure, tested.
  */
-internal fun flowAlpha(progress: Float): Float { val t = progress.coerceIn(0f, 1f); return 0.40f + 0.60f * t * t * (3f - 2f * t) } internal fun shiftedLyricPosition(positionMs: Long, offsetMs: Int): Long = positionMs - offsetMs internal fun subRevealFraction(
+internal fun flowAlpha(progress: Float): Float { val t = progress.coerceIn(0f, 1f); return 0.40f + 0.60f * t * t * (3f - 2f * t) }; internal fun shiftedLyricPosition(positionMs: Long, offsetMs: Int): Long = positionMs - offsetMs; internal fun subRevealFraction(
     startMs: Long?, endMs: Long?, wordStartsMs: List<Long>, atMs: Long,
 ): Float {
     val start = startMs ?: return 1f
@@ -687,7 +687,7 @@ private class StylePainter(
         })
         val coverFrame = videoFrame(at)
         when {
-            coverOverride != null -> drawCoverFill(canvas, coverOverride, cx, cy, coverSize, coverSize) coverFrame != null -> drawCoverFill(canvas, coverFrame, cx, cy, coverSize, coverSize)
+            coverOverride != null -> drawCoverFill(canvas, coverOverride, cx, cy, coverSize, coverSize); coverFrame != null -> drawCoverFill(canvas, coverFrame, cx, cy, coverSize, coverSize)
             cover != null -> drawCoverFill(canvas, cover, cx, cy, coverSize, coverSize)
             else -> drawArtwork(canvas, null, request.song.title, cx, cy, coverSize, false)
         }
@@ -1075,7 +1075,7 @@ private class StylePainter(
         })
         val artFrame = videoFrame(at)
         when {
-            coverOverride != null -> drawCoverFill(canvas, coverOverride, ax, ay, art, art) artFrame != null -> drawCoverFill(canvas, artFrame, ax, ay, art, art)
+            coverOverride != null -> drawCoverFill(canvas, coverOverride, ax, ay, art, art); artFrame != null -> drawCoverFill(canvas, artFrame, ax, ay, art, art)
             cover != null -> drawCoverFill(canvas, cover, ax, ay, art, art)
             else -> drawArtwork(canvas, null, request.song.title, ax, ay, art, false)
         }

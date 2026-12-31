@@ -147,7 +147,7 @@ internal data class ShareStyleOptions(
     val customName: String = "",
     val showLogo: Boolean = true,
     val uploadedVideo: Uri? = null,
-    val backgroundImage: Uri? = null, val coverImage: Uri? = null, val lyricsOffsetMs: Int = 0, val songSpeed: Float = 1f, val pitchSemitones: Int = 0,
+    val backgroundImage: Uri? = null, val coverImage: Uri? = null, val lyricsOffsetMs: Int = 0,
     /** Lyric text size multiplier (0.7–1.4). */
     val textScale: Float = 1f,
     val showTranslation: Boolean = true,

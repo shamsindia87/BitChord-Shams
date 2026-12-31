@@ -18,7 +18,6 @@ jobs:
           python3 - <<'PY'
           import re, pathlib, subprocess
           P=pathlib.Path('sharedUi/src/jvmSharedMain/kotlin/com/music/bitchord/ui/player')
-          A=pathlib.Path('sharedUi/src/androidMain/kotlin/com/music/bitchord/ui/player')
           def read(p): return p.read_text()
           def write(p,s): p.write_text(s); print('patched',p)
           def sub(pat,repl,s,name,count=0):
@@ -41,9 +40,9 @@ jobs:
                       title = { Text("Lyrics colour") },
                       text = {
                           androidx.compose.foundation.layout.Column {
-                              LyricsColourSection("Active word/line colour", PlayerColourField.ACTIVE_LYRICS)
+                              LyricsColourSection("Active word/line colour", PlayerColours.Target.ACTIVE_LYRICS)
                               Spacer(Modifier.height(18.dp))
-                              LyricsColourSection("Inactive line colour", PlayerColourField.INACTIVE_LYRICS)
+                              LyricsColourSection("Inactive line colour", PlayerColours.Target.INACTIVE_LYRICS)
                           }
                       },
                       confirmButton = { androidx.compose.material3.TextButton(onClick = { open.value = false }) { Text("Done") } },
@@ -52,19 +51,19 @@ jobs:
           }
 
           @Composable
-          private fun LyricsColourSection(label: String, field: PlayerColourField) {
-              val hex = androidx.compose.runtime.remember(field) { androidx.compose.runtime.mutableStateOf("") }
+          private fun LyricsColourSection(label: String, target: PlayerColours.Target) {
+              val hex = androidx.compose.runtime.remember(target) { androidx.compose.runtime.mutableStateOf("") }
               Text(label, fontWeight = androidx.compose.ui.text.font.FontWeight.Bold)
               Spacer(Modifier.height(6.dp))
               androidx.compose.foundation.layout.Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
-                  androidx.compose.material3.TextButton(onClick = { PlayerColours.set(field, null) }) { Text("Auto") }
-                  for (preset in listOf("#FFFFFF", "#000000", "#FFEB3B", "#00E5FF", "#FF4081", "#69F0AE")) {
-                      Box(Modifier.size(26.dp).padding(2.dp).background(androidx.compose.ui.graphics.Color(0xFF000000.toInt() or preset.removePrefix("#").toInt(16)), androidx.compose.foundation.shape.CircleShape).border(1.dp, androidx.compose.ui.graphics.Color.Gray, androidx.compose.foundation.shape.CircleShape).clickable { PlayerColours.set(field, preset) })
+                  androidx.compose.material3.TextButton(onClick = { PlayerColours.update(target, PlayerColours.AUTO) }) { Text("Auto") }
+                  for (preset in PlayerColours.presets.take(6)) {
+                      Box(Modifier.size(26.dp).padding(2.dp).background(PlayerColours.parse(preset.second) ?: androidx.compose.ui.graphics.Color.Gray, androidx.compose.foundation.shape.CircleShape).border(1.dp, androidx.compose.ui.graphics.Color.Gray, androidx.compose.foundation.shape.CircleShape).clickable { PlayerColours.update(target, preset.second) })
                   }
               }
               androidx.compose.foundation.layout.Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
-                  for (preset in listOf("#FF5252", "#FF9800", "#AB47BC", "#448AFF", "#00BFA5", "#FFD740")) {
-                      Box(Modifier.size(26.dp).padding(2.dp).background(androidx.compose.ui.graphics.Color(0xFF000000.toInt() or preset.removePrefix("#").toInt(16)), androidx.compose.foundation.shape.CircleShape).border(1.dp, androidx.compose.ui.graphics.Color.Gray, androidx.compose.foundation.shape.CircleShape).clickable { PlayerColours.set(field, preset) })
+                  for (preset in PlayerColours.presets.drop(6).take(7)) {
+                      Box(Modifier.size(26.dp).padding(2.dp).background(PlayerColours.parse(preset.second) ?: androidx.compose.ui.graphics.Color.Gray, androidx.compose.foundation.shape.CircleShape).border(1.dp, androidx.compose.ui.graphics.Color.Gray, androidx.compose.foundation.shape.CircleShape).clickable { PlayerColours.update(target, preset.second) })
                   }
               }
               Spacer(Modifier.height(6.dp))
@@ -72,22 +71,22 @@ jobs:
                   androidx.compose.material3.OutlinedTextField(value = hex.value, onValueChange = { hex.value = it }, label = { Text("Custom HEX") }, placeholder = { Text("#RRGGBB") }, singleLine = true, modifier = Modifier.width(150.dp))
                   androidx.compose.material3.TextButton(onClick = {
                       val v = hex.value.trim().removePrefix("#")
-                      if (v.length == 6 && v.all { it in '0'..'9' || it in 'a'..'f' || it in 'A'..'F' }) PlayerColours.set(field, "#" + v.uppercase())
+                      if (v.length == 6 && v.all { it in '0'..'9' || it in 'a'..'f' || it in 'A'..'F' }) PlayerColours.update(target, "#" + v.uppercase())
                   }) { Text("Apply") }
               }
           }
           '''
-          f=P/'PlayerColours.kt'; s=read(f); print(s)
+          f=P/'PlayerColours.kt'; s=read(f)
           if 'fun contrastColour' not in s:
-              s=s.replace('object PlayerColours {','object PlayerColours {\n    fun contrastColour(): Color = readableOn(chosenBackgroundColour ?: solidBackground ?: Color.Black)',1)
-          s=sub(r'readableOn\(solidBackground \?: Color\.Black\)','contrastColour()',s,'contrast readableOn')
+              s=s.replace('object PlayerColours {','object PlayerColours {\n    fun contrastColour(): Color = readableOn(manualBackgroundColour() ?: solidBackground ?: Color.Black)',1)
           s=sub(r'\?: Color\.White\.copy\(alpha','?: contrastColour().copy(alpha',s,'white alpha')
           s=sub(r'\?: Color\.White\b','?: contrastColour()',s,'white defaults')
-          s=sub(r'(fun backgroundColour\(autoDominant: Color\?\): Color\? =)[^\n]*',r'\1 chosenBackgroundColour ?: autoDominant ?: solidBackground ?: Color.Black',s,'bg auto')
-          s=sub(r'(fun backgroundColour\(\): Color\? =)[^\n]*',r'\1 chosenBackgroundColour ?: solidBackground ?: Color.Black',s,'bg noarg')
-          write(f,s)
-          f=P/'PlayerChrome.kt'; s=read(f)
-          s=sub(r'val hasCustom = PlayerColours\.hasCustomColour(?! \|\|)', 'val hasCustom = PlayerColours.hasCustomColour || PlayerColours.solidBackground != null',s,'chrome hasCustom')
+          old='fun backgroundColour(autoDominant: Color? = null): Color? =\n        manualBackgroundColour() ?: autoDominant'
+          assert old in s, 'backgroundColour signature not found'
+          s=s.replace(old,'fun backgroundColour(autoDominant: Color? = null): Color =\n        manualBackgroundColour() ?: autoDominant ?: solidBackground ?: Color.Black')
+          write(f,s); print(s[s.find('fun contrastColour')-200:s.find('fun contrastColour')+800])
+          f=P/'PlayerChrome.kt'; s=read(f); print('CHROME',s)
+          s=s.replace('PlayerColours.hasCustomColour','(PlayerColours.hasCustomColour || PlayerColours.solidBackground != null)')
           s=s.replace('copy(alpha = chromeAlpha)','copy(alpha = if (PlayerColours.solidBackground != null) 1f else chromeAlpha)')
           write(f,s)
           f=P/'ArtworkMeshBackdrop.kt'; s=read(f)
@@ -133,22 +132,31 @@ jobs:
               inject=') {\n    val solid = PlayerColours.backgroundColour(remember(image) { exactDominantColour(image) })\n    SolidColourBackdrop(solid, modifier)\n    return'
               s=s[:b]+inject+s[b+3:]; print('internal blur backdrop flattened')
           write(f,s)
-          for name in ['LockScreenPlayer.kt','LockScreenNowPlaying.kt']:
-              f=A/name
-              if not f.exists(): continue
+          for f in pathlib.Path('sharedUi/src').rglob('*.kt'):
               s=read(f)
-              s=sub(r'val activeColor =[^\n]*','val activeColor = PlayerColours.activeColour()',s,name+' active')
-              s=sub(r'val inactiveColor =[^\n]*','val inactiveColor = PlayerColours.inactiveColour()',s,name+' inactive')
-              s=sub(r'\?: Color\.White\b','?: PlayerColours.controlsColour()',s,name+' white')
-              write(f,s)
+              if 'val activeColor =' in s or 'val inactiveColor =' in s:
+                  print('lockscreen-like',f)
+                  s=sub(r'val activeColor =[^\n]*','val activeColor = PlayerColours.activeColour()',s,str(f)+' active')
+                  s=sub(r'val inactiveColor =[^\n]*','val inactiveColor = PlayerColours.inactiveColour()',s,str(f)+' inactive')
+                  write(f,s)
           f=P/'PlayerControls.kt'; s=read(f)
+          lines=s.split('\n')
+          for idx,l in enumerate(lines):
+              if 'onLyrics' in l: print('onLyrics line',idx+1,l); print('\n'.join(lines[idx:idx+55]))
           if 'LyricsColourButton()' not in s:
-              pat=r'(Spacer\(Modifier\.width\(8\.dp\)\)\s*\n\s*)(QueueButton\()'
-              s2,n=re.subn(pat,r'\1LyricsColourButton()\n                    Spacer(Modifier.width(8.dp))\n                    \2',s,count=1)
-              print('lyrics colour insertion',n); assert n==1
-              s=s2+LYRICS_CODE; write(f,s)
+              done=False
+              for idx,l in enumerate(lines):
+                  if 'onLyrics' in l:
+                      for j in range(idx, min(idx+60,len(lines))):
+                          if 'Spacer' in lines[j] and 'width' in lines[j]:
+                              indent=lines[j][:len(lines[j])-len(lines[j].lstrip())]
+                              lines[j+1:j+1]=[indent+'LyricsColourButton()', lines[j]]
+                              done=True; print('inserted after line',j+1); break
+                  if done: break
+              assert done, 'lyrics spacer not found'
+              s='\n'.join(lines)+LYRICS_CODE; write(f,s)
           print('=== remaining gradient/blur/scrim player+lockscreen ===')
-          subprocess.run("grep -rn -E 'Brush|Gradient|gradient|Scrim|scrim|blur' sharedUi/src/jvmSharedMain/kotlin/com/music/bitchord/ui/player sharedUi/src/androidMain/kotlin/com/music/bitchord/ui/player --include='*.kt' | cut -c1-220",shell=True)
+          subprocess.run("grep -rn -E 'Brush|Gradient|gradient|Scrim|scrim|blur|BlendMode' sharedUi/src/jvmSharedMain/kotlin/com/music/bitchord/ui/player sharedUi/src/androidMain/kotlin/com/music/bitchord/ui/player --include='*.kt' | cut -c1-220",shell=True)
           PY
       - name: Commit fixes
         run: |

@@ -3284,10 +3284,6 @@ fun NowPlayingScreen(
                     showAudioPipeline || showCast || showAudioOutput || showVideoQuality || showLyricsProviders ||
                     lyricsShare != null
                 val topGradientAlpha = 0f
-                    maxOf(artworkStatusScrimAlpha, SUBVIEW_STATUS_SCRIM_MIN_ALPHA)
-                } else {
-                    artworkStatusScrimAlpha
-                }
 
                 val steps = 8
                 val gradientColors = remember(topGradientAlpha) {

@@ -2166,7 +2166,6 @@ internal fun LyricsPanel(
             val lineAlpha by animateFloatAsState(
                 targetValue = when {
                     exactInactiveAlpha -> 1f
-                
                     isActive -> 1f
                     // Reading by hand is not following along: the stack flattens
                     // to one brightness so no row is being pointed at.

@@ -176,7 +176,7 @@ internal suspend fun exportLyricsVideo(
     /** Intro pre-roll before the first line, ms (kinetic star animation). */
     preRollMs: Long = 0L,
     /** Audio fade in/out length, ms (0 = off). */
-    fadeMs: Long = 0L, songSpeed: Float = 1f, pitchSemitones: Int = 0,
+    fadeMs: Long = 0L,
     onProgress: ((Int) -> Unit)? = null,
 ): File? {
     val folder = File(context.cacheDir, SHARE_FOLDER).apply { mkdirs() }
@@ -184,8 +184,8 @@ internal suspend fun exportLyricsVideo(
     val timeline = shareTimeline(request.lines, preRollMs)
     // Full target resolution for the frame's aspect at the chosen tier.
     val (width, height) = exportSize(painter.width, painter.height, tier)
-    val overlay = SyncedOverlay(painter, timeline, width, height, songSpeed)
-    val lengthMs = timeline?.durationMs ?: MIN_LENGTH_MS; val scaledLengthMs = (lengthMs / songSpeed).toLong().coerceAtLeast(1); val scaledFadeMs = (fadeMs / songSpeed).toLong()
+    val overlay = SyncedOverlay(painter, timeline, width, height)
+    val lengthMs = timeline?.durationMs ?: MIN_LENGTH_MS
 
     // The still backdrop, as an image the export can hold for the video's length.
     val backdrop = if (clip == null) {
@@ -216,13 +216,13 @@ internal suspend fun exportLyricsVideo(
                 MediaItem.Builder()
                     .setUri(Uri.fromFile(backdrop))
                     .setMimeType(MimeTypes.IMAGE_PNG)
-                    .setImageDurationMs(scaledLengthMs)
+                    .setImageDurationMs(lengthMs)
                     .build(),
             )
                 .setFrameRate(fps)
                 .setEffects(Effects(emptyList(), listOf(fit(width, height))))
                 .build()
-            return transform(context, EditedMediaItemSequence.Builder(still).build(), audio, overlay, out, exportBitrate(tier, fps, quality), scaledFadeMs, songSpeed, pitchSemitones, scaledLengthMs, onProgress)
+            return transform(context, EditedMediaItemSequence.Builder(still).build(), audio, overlay, out, exportBitrate(tier, fps, quality), fadeMs, lengthMs, onProgress)
         }
         for (url in urls.orEmpty()) {
             val item = EditedMediaItem.Builder(MediaItem.fromUri(url))
@@ -235,10 +235,10 @@ internal suspend fun exportLyricsVideo(
                 EditedMediaItemSequence.Builder(item).setIsLooping(true).build()
             } else {
                 val length = probeLengthMs(context, url) ?: continue
-                val repeats = ceil(scaledLengthMs / length.toDouble()).toInt().coerceAtLeast(1)
+                val repeats = ceil(lengthMs / length.toDouble()).toInt().coerceAtLeast(1)
                 EditedMediaItemSequence.Builder(List(repeats) { item }).build()
             }
-            if (transform(context, video, audio, overlay, out, exportBitrate(tier, fps, quality), scaledFadeMs, songSpeed, pitchSemitones, scaledLengthMs, onProgress)) return true
+            if (transform(context, video, audio, overlay, out, exportBitrate(tier, fps, quality), fadeMs, lengthMs, onProgress)) return true
         }
         return false
     }
@@ -248,10 +248,10 @@ internal suspend fun exportLyricsVideo(
     // Encoder rejected the chosen settings (e.g. 1440p/60 on a weak device):
     // step down gracefully instead of failing the save.
     if (tier > 1080 || fps > 30 || quality > 1) {
-        return exportLyricsVideo(context, request, clip, painter, portrait, 1080, 30, 1, preRollMs, fadeMs, songSpeed, pitchSemitones, onProgress)
+        return exportLyricsVideo(context, request, clip, painter, portrait, 1080, 30, 1, preRollMs, fadeMs, onProgress)
     }
     if (tier > 720) {
-        return exportLyricsVideo(context, request, clip, painter, portrait, 720, 30, 0, preRollMs, fadeMs, songSpeed, pitchSemitones, onProgress)
+        return exportLyricsVideo(context, request, clip, painter, portrait, 720, 30, 0, preRollMs, fadeMs, onProgress)
     }
     if (tier <= 720 && fps <= 30 && quality <= 0 && attempt(withAudio = false)) return out
     return null
@@ -290,13 +290,13 @@ private class SyncedOverlay(
     private val painter: SharePainter,
     private val timeline: ShareTimeline?,
     width: Int,
-    height: Int, private val songSpeed: Float = 1f,
+    height: Int,
 ) : BitmapOverlay() {
     private val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
     private var drawnAt: Long? = Long.MIN_VALUE
 
     override fun getBitmap(presentationTimeUs: Long): Bitmap {
-        val at = timeline?.trackMsAt((presentationTimeUs * songSpeed).toLong())
+        val at = timeline?.trackMsAt(presentationTimeUs)
         if (at != drawnAt) {
             // Render straight at export resolution: text (Bengali included)
             // stays crisp at 1440p instead of being upscaled from 1080p.
@@ -419,7 +419,7 @@ private fun validExport(out: File, expectedMs: Long): Boolean { if (!out.exists(
     overlay: BitmapOverlay,
     out: File,
     bitrate: Int = VIDEO_BITRATE,
-    fadeMs: Long = 0L, songSpeed: Float = 1f, pitchSemitones: Int = 0, expectedMs: Long = 0L,
+    fadeMs: Long = 0L, expectedMs: Long = 0L,
     onProgress: ((Int) -> Unit)? = null,
 ): Boolean {
     val sequences = mutableListOf(video)
@@ -438,7 +438,7 @@ private fun validExport(out: File, expectedMs: Long): Boolean { if (!out.exists(
                     )
                     .build(),
             )
-                .setRemoveVideo(true).setSpeed(object : androidx.media3.common.SpeedProvider { override fun getSpeed(timeUs: Long): Float = songSpeed; override fun getNextSpeedChangeTimeUs(timeUs: Long): Long = C.TIME_UNSET })
+                .setRemoveVideo(true)
                 .build()
         }
         sequences += EditedMediaItemSequence.Builder(pieces).build()
@@ -446,8 +446,8 @@ private fun validExport(out: File, expectedMs: Long): Boolean { if (!out.exists(
     }
     // The card goes on over the whole composition, so its clock is the
     // video's own — the same however many times the cover has looped.
-    val totalMs = ((audio?.timeline?.durationMs ?: 0L) / songSpeed).toLong()
-    val audioEffects = (if (pitchSemitones != 0 && audio != null) listOf<AudioProcessor>(androidx.media3.common.audio.SonicAudioProcessor().apply { setPitch(Math.pow(2.0, pitchSemitones / 12.0).toFloat()) }) else emptyList()) + if (fadeMs > 0 && audio != null && totalMs > fadeMs * 2) {
+    val totalMs = audio?.timeline?.durationMs ?: 0L
+    val audioEffects = if (fadeMs > 0 && audio != null && totalMs > fadeMs * 2) {
         listOf<AudioProcessor>(FadeAudioProcessor(fadeMs, totalMs))
     } else emptyList()
     val composition = Composition.Builder(sequences)

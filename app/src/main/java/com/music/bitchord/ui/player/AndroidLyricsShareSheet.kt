@@ -146,7 +146,7 @@ internal fun AndroidLyricsShareSheet(
     var textScale by remember(request) { mutableFloatStateOf(1f) }
     var showTranslation by remember(request) { mutableStateOf(true) }
     var content by remember(request) { mutableStateOf(ShareContent.LYRICS_TRANSLATION) }
-    var reveal by remember(request) { mutableStateOf(ShareReveal.WORD_BY_WORD) }; var lyricsOffsetMs by remember(request) { mutableStateOf(AppSettings.lyricsOffsetMs.value.coerceIn(-2000, 2000)) }; var songSpeed by remember(request) { mutableStateOf(1f) }; var pitchSemitones by remember(request) { mutableStateOf(0) }; var coverImage by remember(request) { mutableStateOf<Uri?>(null) }
+    var reveal by remember(request) { mutableStateOf(ShareReveal.WORD_BY_WORD) }; var lyricsOffsetMs by remember(request) { mutableStateOf(AppSettings.lyricsOffsetMs.value.coerceIn(-2000, 2000)) }; var coverImage by remember(request) { mutableStateOf<Uri?>(null) }
     var visibleLines by remember(request) { mutableStateOf(3) }
     var translationScale by remember(request) { mutableFloatStateOf(1f) }
     var animSpeed by remember(request) { mutableFloatStateOf(1f) }
@@ -166,7 +166,7 @@ internal fun AndroidLyricsShareSheet(
     val styleOptions = ShareStyleOptions(
         style = style, pattern = pattern, font = shareFont, colours = colours,
         aspect = aspect, customName = customName, showLogo = showLogo,
-        uploadedVideo = uploadedVideo, backgroundImage = backgroundImage, coverImage = coverImage, lyricsOffsetMs = lyricsOffsetMs, songSpeed = songSpeed, pitchSemitones = pitchSemitones,
+        uploadedVideo = uploadedVideo, backgroundImage = backgroundImage, coverImage = coverImage, lyricsOffsetMs = lyricsOffsetMs,
         textScale = textScale, showTranslation = showTranslation, content = content, reveal = reveal, visibleLines = visibleLines,
         translationScale = translationScale, animSpeed = animSpeed,
         introSeconds = introSeconds.coerceIn(0, 10), introType = introType, animation = shareAnimation,
@@ -254,7 +254,7 @@ internal fun AndroidLyricsShareSheet(
                 context, request, clip, overlay, portrait = story,
                 tier = tier, fps = fps, quality = quality,
                 preRollMs = introSeconds.coerceIn(0, 10) * 1000L,
-                fadeMs = fadeSeconds * 1000L, songSpeed = songSpeed, pitchSemitones = pitchSemitones,
+                fadeMs = fadeSeconds * 1000L,
             ) { progress ->
                 exportProgress = progress
             }?.also { exported = look to it }
@@ -359,11 +359,11 @@ internal fun AndroidLyricsShareSheet(
             onSelect = { reveal = ShareReveal.entries[it]; haptics.play(Haptic.Tap) },
         )
             Text(
-                text = when { lyricsOffsetMs > 0 -> "Lyrics offset +${lyricsOffsetMs}ms later"; lyricsOffsetMs < 0 -> "Lyrics offset ${lyricsOffsetMs}ms earlier"; else -> "Lyrics offset 0ms" }, style = MaterialTheme.typography.bodyMedium, color = Color.White.copy(alpha = 0.7f), modifier = Modifier.fillMaxWidth().padding(start = 4.dp), ); Slider(value = lyricsOffsetMs.toFloat(), onValueChange = { lyricsOffsetMs = (it / 100f).toInt() * 100 }, valueRange = -2000f..2000f, steps = 39, modifier = Modifier.fillMaxWidth()); Text(text = "Song speed", style = MaterialTheme.typography.bodyMedium, color = Color.White.copy(alpha = 0.7f), modifier = Modifier.fillMaxWidth().padding(start = 4.dp)); ChipRow(labels = listOf("0.5x", "0.75x", "0.9x", "1x", "1.1x", "1.25x"), selected = listOf(0.5f, 0.75f, 0.9f, 1f, 1.1f, 1.25f).indexOf(songSpeed), onSelect = { songSpeed = listOf(0.5f, 0.75f, 0.9f, 1f, 1.1f, 1.25f)[it]; haptics.play(Haptic.Tap) }); Text(text = when { pitchSemitones > 0 -> "Pitch +$pitchSemitones semitones"; pitchSemitones < 0 -> "Pitch $pitchSemitones semitones"; else -> "Pitch 0 semitones" }, style = MaterialTheme.typography.bodyMedium, color = Color.White.copy(alpha = 0.7f), modifier = Modifier.fillMaxWidth().padding(start = 4.dp)); Slider(value = pitchSemitones.toFloat(), onValueChange = { pitchSemitones = it.toInt() }, valueRange = -6f..6f, steps = 11, modifier = Modifier.fillMaxWidth()); Text(text = stringResource(R.string.lyrics_share_intro),
+                text = when { lyricsOffsetMs > 0 -> "Lyrics offset +${lyricsOffsetMs}ms later"; lyricsOffsetMs < 0 -> "Lyrics offset ${lyricsOffsetMs}ms earlier"; else -> "Lyrics offset 0ms" }, style = MaterialTheme.typography.bodyMedium, color = Color.White.copy(alpha = 0.7f), modifier = Modifier.fillMaxWidth().padding(start = 4.dp), ); Slider(value = lyricsOffsetMs.toFloat(), onValueChange = { lyricsOffsetMs = (it / 100f).toInt() * 100 }, valueRange = -2000f..2000f, steps = 39, modifier = Modifier.fillMaxWidth()); Text(text = stringResource(R.string.lyrics_share_intro),
                 style = MaterialTheme.typography.bodyMedium, color = Color.White.copy(alpha = 0.7f),
                 modifier = Modifier.fillMaxWidth().padding(start = 4.dp),
             )
-            Slider(value = lyricsOffsetMs.toFloat(), onValueChange = { lyricsOffsetMs = (it / 100f).toInt() * 100 }, valueRange = -2000f..2000f, steps = 39, modifier = Modifier.fillMaxWidth()); Text(text = "Song speed", style = MaterialTheme.typography.bodyMedium, color = Color.White.copy(alpha = 0.7f), modifier = Modifier.fillMaxWidth().padding(start = 4.dp)); ChipRow(labels = listOf("0.5x", "0.75x", "0.9x", "1x", "1.1x", "1.25x"), selected = listOf(0.5f, 0.75f, 0.9f, 1f, 1.1f, 1.25f).indexOf(songSpeed), onSelect = { songSpeed = listOf(0.5f, 0.75f, 0.9f, 1f, 1.1f, 1.25f)[it]; haptics.play(Haptic.Tap) }); Text(text = when { pitchSemitones > 0 -> "Pitch +" + pitchSemitones + " semitones"; pitchSemitones < 0 -> "Pitch " + pitchSemitones + " semitones"; else -> "Pitch 0 semitones" }, style = MaterialTheme.typography.bodyMedium, color = Color.White.copy(alpha = 0.7f), modifier = Modifier.fillMaxWidth().padding(start = 4.dp)); Slider(value = pitchSemitones.toFloat(), onValueChange = { pitchSemitones = it.toInt() }, valueRange = -6f..6f, steps = 11, modifier = Modifier.fillMaxWidth()); Text(text = stringResource(R.string.lyrics_share_intro), style = MaterialTheme.typography.bodyMedium, color = Color.White.copy(alpha = 0.7f), modifier = Modifier.fillMaxWidth().padding(start = 4.dp)); ChipRow(labels = listOf("Off") + (1..10).map { "${it}s" },
+            Slider(value = lyricsOffsetMs.toFloat(), onValueChange = { lyricsOffsetMs = (it / 100f).toInt() * 100 }, valueRange = -2000f..2000f, steps = 39, modifier = Modifier.fillMaxWidth()); Text(text = stringResource(R.string.lyrics_share_intro), style = MaterialTheme.typography.bodyMedium, color = Color.White.copy(alpha = 0.7f), modifier = Modifier.fillMaxWidth().padding(start = 4.dp)); ChipRow(labels = listOf("Off") + (1..10).map { "${it}s" },
                 selected = introSeconds.coerceIn(0, 10),
                 onSelect = { introSeconds = it; haptics.play(Haptic.Tap) },
             )
@@ -484,7 +484,7 @@ internal fun AndroidLyricsShareSheet(
                                 listOf(
                                     style.name, pattern.name, shareFont.name, colours.name, aspect.name,
                                     textScale, showTranslation, translationScale, animSpeed,
-                                    introSeconds, fadeSeconds, tier, fps, quality, content.name, shareAnimation.name, introType.name, visibleLines, reveal.name, Uri.encode(backgroundImage?.toString().orEmpty()), Uri.encode(coverImage?.toString().orEmpty()), lyricsOffsetMs, songSpeed, pitchSemitones,
+                                    introSeconds, fadeSeconds, tier, fps, quality, content.name, shareAnimation.name, introType.name, visibleLines, reveal.name, Uri.encode(backgroundImage?.toString().orEmpty()), Uri.encode(coverImage?.toString().orEmpty()), lyricsOffsetMs,
                                 ).joinToString("|"),
                             )
                             haptics.play(Haptic.Tap)
@@ -513,7 +513,7 @@ internal fun AndroidLyricsShareSheet(
                                 parts.getOrNull(15)?.let { shareAnimation = ShareAnimation.valueOf(it) }
                                 parts.getOrNull(16)?.let { introType = ShareIntro.valueOf(it) }
                                     parts.getOrNull(17)?.let { visibleLines = it.toInt().coerceIn(3, 7) }
-                                    parts.getOrNull(18)?.let { reveal = ShareReveal.valueOf(it) }; parts.getOrNull(19)?.takeIf { it.isNotEmpty() }?.let { backgroundImage = Uri.parse(Uri.decode(it)); pattern = SharePattern.OWN_IMAGE }; parts.getOrNull(20)?.takeIf { it.isNotEmpty() }?.let { coverImage = Uri.parse(Uri.decode(it)) }; parts.getOrNull(21)?.let { lyricsOffsetMs = it.toInt().coerceIn(-2000, 2000) }; parts.getOrNull(22)?.let { songSpeed = it.toFloat() }; parts.getOrNull(23)?.let { pitchSemitones = it.toInt().coerceIn(-6, 6) }
+                                    parts.getOrNull(18)?.let { reveal = ShareReveal.valueOf(it) }; parts.getOrNull(19)?.takeIf { it.isNotEmpty() }?.let { backgroundImage = Uri.parse(Uri.decode(it)); pattern = SharePattern.OWN_IMAGE }; parts.getOrNull(20)?.takeIf { it.isNotEmpty() }?.let { coverImage = Uri.parse(Uri.decode(it)) }; parts.getOrNull(21)?.let { lyricsOffsetMs = it.toInt().coerceIn(-2000, 2000) }
                             }
                             haptics.play(Haptic.Tap)
                         },
@@ -556,12 +556,12 @@ internal fun AndroidLyricsShareSheet(
                     )
                     // As dark as the export's: about the player's own backdrop.
                     Box(Modifier.matchParentSize().background(Color.Black.copy(alpha = CLIP_SCRIM)))
-                    CardPreview(painter, bitmap, timeline.takeIf { isVideo }, songSpeed, Modifier.matchParentSize())
+                    CardPreview(painter, bitmap, timeline.takeIf { isVideo }, Modifier.matchParentSize())
                     if (exporting) ExportSpinner(exportProgress)
                 }
             } else {
                 Box(modifier = preview, contentAlignment = Alignment.Center) {
-                    CardPreview(painter, bitmap, timeline.takeIf { isVideo }, songSpeed, Modifier.matchParentSize())
+                    CardPreview(painter, bitmap, timeline.takeIf { isVideo }, Modifier.matchParentSize())
                     if (exporting) ExportSpinner(exportProgress)
                 }
             }
@@ -815,7 +815,7 @@ private fun ExportSpinner(progress: Int? = null) {
 private fun CardPreview(
     painter: SharePainter?,
     card: Bitmap,
-    timeline: ShareTimeline?, songSpeed: Float = 1f,
+    timeline: ShareTimeline?,
     modifier: Modifier,
 ) {
     val description = stringResource(R.string.your_lyrics_card)
@@ -826,7 +826,7 @@ private fun CardPreview(
     var playing by remember(painter, timeline) { mutableStateOf(true) }
     var positionMs by remember(painter, timeline) { mutableLongStateOf(0L) }
     val lengthMs = (timeline.durationMs + PREVIEW_REST_MS).coerceAtLeast(1L)
-    LaunchedEffect(painter, timeline, playing, songSpeed) {
+    LaunchedEffect(painter, timeline, playing) {
         if (!playing) return@LaunchedEffect
         var last = withFrameNanos { it }
         var lastDraw = 0L
@@ -834,7 +834,7 @@ private fun CardPreview(
             withFrameNanos { now ->
                 // Preview capped at ~30fps (lag fix); export untouched.
                 if (now - lastDraw >= 33_000_000L) {
-                    positionMs = (positionMs + ((now - last) / 1_000_000L * songSpeed).toLong()) % lengthMs
+                    positionMs = (positionMs + (now - last) / 1_000_000L) % lengthMs
                     lastDraw = now
                 }
                 last = now

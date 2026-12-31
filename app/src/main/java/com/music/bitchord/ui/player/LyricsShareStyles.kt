@@ -73,14 +73,14 @@ internal fun introProgress(firstStartMs: Long, introSeconds: Int, atMs: Long): F
  * original: by sung-word count when word timings exist, else by line time.
  * Pure, tested.
  */
-internal fun subRevealFraction(
+internal fun flowAlpha(progress: Float): Float { val t = progress.coerceIn(0f, 1f); return 0.40f + 0.60f * t * t * (3f - 2f * t) } internal fun shiftedLyricPosition(positionMs: Long, offsetMs: Int): Long = positionMs - offsetMs internal fun subRevealFraction(
     startMs: Long?, endMs: Long?, wordStartsMs: List<Long>, atMs: Long,
 ): Float {
     val start = startMs ?: return 1f
     if (atMs < start) return 0f
     if (wordStartsMs.isNotEmpty()) {
-        val sung = wordStartsMs.count { atMs >= it }
-        return (sung.toFloat() / wordStartsMs.size).coerceIn(0f, 1f)
+        val idx = wordStartsMs.indexOfLast { atMs >= it }; if (idx < 0) return 0f; val wStart = wordStartsMs[idx]; val wEnd = wordStartsMs.getOrNull(idx + 1) ?: endMs ?: (wStart + 500); val within = if (wEnd > wStart) ((atMs - wStart).toFloat() / (wEnd - wStart)).coerceIn(0f, 1f) else 1f
+        return ((idx + within) / wordStartsMs.size).coerceIn(0f, 1f)
     }
     val end = endMs ?: (start + 3000)
     if (end <= start) return 1f
@@ -147,7 +147,7 @@ internal data class ShareStyleOptions(
     val customName: String = "",
     val showLogo: Boolean = true,
     val uploadedVideo: Uri? = null,
-    val backgroundImage: Uri? = null,
+    val backgroundImage: Uri? = null, val coverImage: Uri? = null, val lyricsOffsetMs: Int = 0, val songSpeed: Float = 1f, val pitchSemitones: Int = 0,
     /** Lyric text size multiplier (0.7–1.4). */
     val textScale: Float = 1f,
     val showTranslation: Boolean = true,
@@ -249,7 +249,7 @@ internal suspend fun shareStylePainter(
             context.contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it) }
         }.getOrNull()
     }
-    StylePainter(context.applicationContext, request, options, cover, bgImage)
+    val coverOverride = options.coverImage?.let { uri -> runCatching { context.contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it) } }.getOrNull() }; StylePainter(context.applicationContext, request, options, cover, bgImage, coverOverride)
 }
 
 private class StylePainter(
@@ -257,7 +257,7 @@ private class StylePainter(
     private val request: LyricsShareRequest,
     private val options: ShareStyleOptions,
     private val cover: Bitmap?,
-    private val bgImage: Bitmap?,
+    private val bgImage: Bitmap?, private val coverOverride: Bitmap? = null,
 ) : SharePainter {
     override val width: Int = options.frame.w
     override val height: Int = options.frame.h
@@ -286,7 +286,7 @@ private class StylePainter(
         if (bitmap.width != width || bitmap.height != height) {
             canvas.scale(bitmap.width / width.toFloat(), bitmap.height / height.toFloat())
         }
-        val at = positionMs ?: lines.firstOrNull()?.startMs ?: 0L
+        val at = positionMs?.let { shiftedLyricPosition(it, options.lyricsOffsetMs) } ?: lines.firstOrNull()?.startMs ?: 0L
         val still = positionMs == null
         val firstStart = lines.firstOrNull()?.startMs
         // Intro in every style: star zooms, its colour fills the frame over
@@ -416,11 +416,11 @@ private class StylePainter(
     private fun drawSubText(
         canvas: Canvas, line: LyricsShareLine, x: Float, top: Float, maxW: Float,
         subSize: Float, color: Int, baseAlpha: Float, at: Long, still: Boolean,
-        alignCenter: Boolean = false,
+        alignCenter: Boolean = false, nextLineFull: Boolean = false,
     ): Float {
         val sub = line.subText?.takeIf { it.isNotBlank() } ?: return 0f
         val sp = textPaint(subSize, color).apply { typeface = cachedTranslationTypeface; setShadowLayer(subSize * 0.07f, 0f, subSize * 0.03f, 0x80000000) }
-        val reveal = if (options.reveal == ShareReveal.FULL_LINE || (!still && lines.indexOf(line) in (activeIndex(at) + 1)..(activeIndex(at) + options.visibleLines / 2))) 1f else subReveal(line, at, still)
+        val reveal = if (options.reveal == ShareReveal.FULL_LINE || (nextLineFull && !still && lines.indexOf(line) in (activeIndex(at) + 1)..(activeIndex(at) + options.visibleLines / 2))) 1f else subReveal(line, at, still)
         val words = sub.split(' ').filter { it.isNotEmpty() }
         if (words.isEmpty()) return 0f
         val space = sp.measureText(" ")
@@ -440,11 +440,7 @@ private class StylePainter(
             for (i in r) {
                 val ww = sp.measureText(words[i])
                 val wordFrac = (i + 1).toFloat() / words.size
-                val a = when {
-                    reveal >= wordFrac -> 0.95f
-                    reveal > i.toFloat() / words.size -> 0.65f
-                    else -> 0f
-                }
+                val a = 0.95f * flowAlpha(reveal * words.size - i)
                 sp.alpha = (255 * baseAlpha * a).roundToInt().coerceIn(0, 255)
                 canvas.drawText(words[i], cx, baseline, sp)
                 cx += ww + space
@@ -590,7 +586,7 @@ private class StylePainter(
      */
     private fun drawLyricBlock(
         canvas: Canvas, line: LyricsShareLine, x: Float, top: Float, maxW: Float,
-        size: Float, color: Int, at: Long, still: Boolean, alignCenter: Boolean = false,
+        size: Float, color: Int, at: Long, still: Boolean, alignCenter: Boolean = false, nextLineFull: Boolean = false,
     ): Float {
         val baseAlpha = lineAlpha(line, at, still)
         val p = textPaint(size, color)
@@ -603,15 +599,12 @@ private class StylePainter(
             for (word in words) {
                 val ww = p.measureText(word.text)
                 if (cx + ww > x + maxW && cx > x) { cx = x; baseline += size * 1.22f }
-                val sung = at >= word.startMs
-                val partial = if (sung && at < word.endMs) 0.75f else 1f
-                p.alpha = (255 * baseAlpha * (if (sung) partial else if (lines.indexOf(line) in (activeIndex(at) + 1)..(activeIndex(at) + options.visibleLines / 2)) 1f else 0f)).roundToInt()
+                val span = (word.endMs - word.startMs).coerceAtLeast(1); val flow = if (lines.indexOf(line) == activeIndex(at)) flowAlpha((at - word.startMs).toFloat() / span) else 1f; p.alpha = (255 * baseAlpha * flow).roundToInt()
                 canvas.drawText(word.text, cx, baseline, p)
                 cx += ww + space
             }
             y = baseline + p.descent() + size * 0.18f
-        } else {
-            for (row in wrap(line.text, p, maxW)) {
+        } else if (!still && options.reveal == ShareReveal.WORD_BY_WORD && lines.indexOf(line) == activeIndex(at) && line.startMs != null) { val ws = line.text.split(Regex("\s+")).filter { it.isNotEmpty() }; val reveal = subReveal(line, at, still); val space = p.measureText(" "); val rows = mutableListOf<MutableList<Int>>(); var cur = mutableListOf<Int>(); var curW = 0f; for ((i, w) in ws.withIndex()) { val ww = p.measureText(w); if (cur.isNotEmpty() && curW + space + ww > maxW) { rows.add(cur); cur = mutableListOf(); curW = 0f }; if (cur.isNotEmpty()) curW += space; cur.add(i); curW += ww }; if (cur.isNotEmpty()) rows.add(cur); var baseline = y - p.ascent(); for (row in rows) { var cx = if (alignCenter) x + (maxW - row.sumOf { p.measureText(ws[it]).toDouble() }.toFloat() - space * (row.size - 1)) / 2 else x; for (i in row) { p.alpha = (255 * baseAlpha * flowAlpha(reveal * ws.size - i)).roundToInt(); p.textAlign = Paint.Align.LEFT; canvas.drawText(ws[i], cx, baseline, p); cx += p.measureText(ws[i]) + space }; baseline += size * 1.22f }; y = baseline - size * 1.22f + p.descent() + size * 0.18f; p.textAlign = Paint.Align.LEFT } else { for (row in wrap(line.text, p, maxW)) {
                 val baseline = y - p.ascent()
                 p.alpha = (255 * baseAlpha).roundToInt()
                 p.textAlign = if (alignCenter) Paint.Align.CENTER else Paint.Align.LEFT
@@ -626,8 +619,7 @@ private class StylePainter(
             // in step with the sung words — never merged, hidden, or instant.
             y += size * 0.22f
             y += drawSubText(
-                canvas, line, x, y, maxW, size * 0.58f * options.translationScale,
-                color, baseAlpha, at, still, alignCenter,
+                canvas, line, x, y, maxW, size * 0.58f * options.translationScale, color, baseAlpha, at, still, alignCenter, nextLineFull,
             )
         }
         return y - top
@@ -695,7 +687,7 @@ private class StylePainter(
         })
         val coverFrame = videoFrame(at)
         when {
-            coverFrame != null -> drawCoverFill(canvas, coverFrame, cx, cy, coverSize, coverSize)
+            coverOverride != null -> drawCoverFill(canvas, coverOverride, cx, cy, coverSize, coverSize) coverFrame != null -> drawCoverFill(canvas, coverFrame, cx, cy, coverSize, coverSize)
             cover != null -> drawCoverFill(canvas, cover, cx, cy, coverSize, coverSize)
             else -> drawArtwork(canvas, null, request.song.title, cx, cy, coverSize, false)
         }
@@ -746,7 +738,7 @@ private class StylePainter(
             canvas.saveLayerAlpha(lx - 10f, y - 90f, width - 40f, y + heights[i], (alpha * 255).roundToInt())
             // Active line sweeps word-by-word with the vocal (was forced still,
             // which broke landscape time-sync); Bengali reveals with it.
-            drawLyricBlock(canvas, line, lx, y, lw, size, Color.WHITE, at, still)
+            drawLyricBlock(canvas, line, lx, y, lw, size, Color.WHITE, at, still, nextLineFull = true)
             canvas.restore()
         }
         canvas.restore()
@@ -822,12 +814,12 @@ private class StylePainter(
             for (w in r) {
                 val ww = p.measureText(w.text)
                 val progress = if (still || options.reveal == ShareReveal.FULL_LINE) 1f else ((at - w.startMs) * options.animSpeed / 320f).coerceIn(0f, 1f)
-                if (progress > 0f) {
+                run {
                     val eased = 1f - (1f - progress) * (1f - progress)
-                    val scale = 0.82f + 0.18f * eased
+                    val scale = 0.94f + 0.06f * eased
                     canvas.save()
                     canvas.scale(scale, scale, x + ww / 2, baseline - size * 0.35f)
-                    p.alpha = (255 * eased).roundToInt()
+                    p.alpha = (255 * flowAlpha(progress)).roundToInt()
                     canvas.drawText(w.text, x, baseline, p)
                     canvas.restore()
                 }
@@ -847,7 +839,7 @@ private class StylePainter(
     private fun drawWordFlip(canvas: Canvas, at: Long, still: Boolean) {
         val active = activeIndex(at)
         val line = lines.getOrNull(active) ?: run { fillFrame(canvas, 0xFF111111.toInt()); return }
-        var wordIndex = 0; var current = ""
+        var wordIndex = 0; var current = ""; var currentStart = 0L; var currentEnd = 1L
         for ((i, l) in lines.withIndex()) {
             val timed = l.timing?.words.orEmpty()
             val ws = if (timed.isNotEmpty()) timed.map { it.text to it.startMs } else {
@@ -857,19 +849,19 @@ private class StylePainter(
             }
             if (i < active) { wordIndex += ws.size; continue }
             val local = if (still) 0 else ws.indexOfLast { at >= it.second }.coerceAtLeast(0)
-            wordIndex += local; current = ws.getOrNull(local)?.first.orEmpty(); break
+            wordIndex += local; current = ws.getOrNull(local)?.first.orEmpty(); currentStart = ws.getOrNull(local)?.second ?: at; currentEnd = ws.getOrNull(local + 1)?.second ?: (l.endMs ?: (currentStart + 500)); break
         }
         val dark = wordIndex % 2 == 0
         val bg = if (dark) 0xFF111111.toInt() else 0xFFF3EAD8.toInt()
         val fg = if (dark) 0xFFF3EAD8.toInt() else 0xFF111111.toInt()
         fillFrame(canvas, bg)
-        val word = current.uppercase()
+        if (options.reveal == ShareReveal.FULL_LINE) { val fp = textPaint(110f * options.textScale, fg).apply { typeface = weighted("sans-serif-condensed", 900); textAlign = Paint.Align.CENTER; clearShadowLayer() }; var yy = height * 0.38f; for (row in wrap(line.text, fp, width - 150f)) { canvas.drawText(row, width / 2f, yy, fp); yy += 110f * options.textScale * 1.22f }; if (options.showTranslation && options.content == ShareContent.LYRICS_TRANSLATION) drawSubText(canvas, line, 75f, yy + 20f, width - 150f, 52f * options.translationScale, fg, 0.95f, at, still, alignCenter = true); credit(canvas, width / 2f, height - 52f, 30f, fg, Paint.Align.CENTER); return }; val word = current.uppercase()
         var size = 300f * options.textScale
         val p = textPaint(size, fg).apply { typeface = weighted("sans-serif-condensed", 900); textAlign = Paint.Align.CENTER; clearShadowLayer() }
         val maxW = width - 90f
         while (size > 60f && p.measureText(word) > maxW) { size *= 0.92f; p.textSize = size }
         val cy = height * 0.46f
-        canvas.drawText(word, width / 2f, cy - (p.ascent() + p.descent()) / 2, p)
+        p.alpha = (255 * flowAlpha(if (still) 1f else (at - currentStart).toFloat() / (currentEnd - currentStart).coerceAtLeast(1))).roundToInt(); canvas.drawText(word, width / 2f, cy - (p.ascent() + p.descent()) / 2, p)
         if (options.showTranslation && options.content == ShareContent.LYRICS_TRANSLATION) {
             drawSubText(canvas, line, 75f, cy + size * 0.75f, width - 150f, 52f * options.translationScale, fg, 0.95f, at, still, alignCenter = true)
         }
@@ -978,7 +970,7 @@ private class StylePainter(
             if (i !in (active - options.visibleLines / 2)..(active + options.visibleLines / 2)) return@forEachIndexed
             val y = tops[i] - shift
             if (y < areaTop - heights[i] || y > footer.top) return@forEachIndexed
-            drawLyricBlock(canvas, line, card.left + pad, y, card.width() - pad * 2, size, Color.WHITE, at, still)
+            drawLyricBlock(canvas, line, card.left + pad, y, card.width() - pad * 2, size, Color.WHITE, at, still, nextLineFull = true)
         }
         canvas.restore()
     }
@@ -1027,7 +1019,7 @@ private class StylePainter(
             var size = 84f * options.textScale
             size *= fitScaleFactor(measureLyricBlock(line, rect.width() - 170f, size), rect.height() * 0.42f)
             val lp = textPaint(size, ink)
-            val fade = if (still) 1f else ((at - (line.startMs ?: at)) * options.animSpeed / 400f).coerceIn(0f, 1f)
+            val fade = if (still || options.reveal == ShareReveal.FULL_LINE) 1f else ((at - (line.startMs ?: at)) * options.animSpeed / 400f).coerceIn(0f, 1f)
             lp.alpha = (255 * (0.25f + 0.75f * fade)).roundToInt()
             var y = rect.top + rect.height() * 0.34f
             val reveal = if (options.reveal == ShareReveal.FULL_LINE || still) 1f else subReveal(line, at, still)
@@ -1045,15 +1037,11 @@ private class StylePainter(
                 origRow += i; origRowW += w
             }
             if (origRow.isNotEmpty()) origRows += origRow
-            val baseAlpha = 0.25f + 0.75f * fade
+            val baseAlpha = 0.55f + 0.45f * fade
             for (indices in origRows) {
                 var x = rect.left + 72f
                 for (i in indices) {
-                    val a = when {
-                        reveal >= (i + 1).toFloat() / origWords.size -> 1f
-                        reveal > i.toFloat() / origWords.size -> 0.65f
-                        else -> 0f
-                    }
+                    val a = flowAlpha(reveal * origWords.size - i)
                     lp.alpha = (255 * baseAlpha * a).roundToInt()
                     canvas.drawText(origWords[i], x, y - lp.ascent(), lp)
                     x += lp.measureText(origWords[i]) + spaceW
@@ -1087,7 +1075,7 @@ private class StylePainter(
         })
         val artFrame = videoFrame(at)
         when {
-            artFrame != null -> drawCoverFill(canvas, artFrame, ax, ay, art, art)
+            coverOverride != null -> drawCoverFill(canvas, coverOverride, ax, ay, art, art) artFrame != null -> drawCoverFill(canvas, artFrame, ax, ay, art, art)
             cover != null -> drawCoverFill(canvas, cover, ax, ay, art, art)
             else -> drawArtwork(canvas, null, request.song.title, ax, ay, art, false)
         }
@@ -1104,19 +1092,17 @@ private class StylePainter(
         credit(canvas, tx, ty + 86f, 40f, 0x99FFFFFF.toInt())
         val active = activeIndex(at)
         val line = lines.getOrNull(active) ?: return
-        val fade = if (still) 1f else ((at - (line.startMs ?: at)) * options.animSpeed / 450f).coerceIn(0f, 1f)
+        val fade = if (still || options.reveal == ShareReveal.FULL_LINE) 1f else ((at - (line.startMs ?: at)) * options.animSpeed / 450f).coerceIn(0f, 1f)
         var size = 72f * options.textScale
         size *= fitScaleFactor(measureLyricBlock(line, room, size), height * 0.30f)
         val lp = textPaint(size, Color.WHITE, (255 * fade).roundToInt())
         var y = height * 0.72f
-        for (rowText in wrap(line.text, lp, room)) {
-            canvas.drawText(rowText, tx, y, lp); y += size * 1.3f
-        }
+        val ws = line.text.split(Regex("\s+")).filter { it.isNotEmpty() }; val reveal = if (still || options.reveal == ShareReveal.FULL_LINE) 1f else subReveal(line, at, still); var cx = tx; val space = lp.measureText(" "); for ((i, w) in ws.withIndex()) { val ww = lp.measureText(w); if (cx > tx && cx + ww > tx + room) { cx = tx; y += size * 1.3f }; lp.alpha = (255 * (0.55f + 0.45f * fade) * flowAlpha(reveal * ws.size - i)).roundToInt(); canvas.drawText(w, cx, y, lp); cx += ww + space }; y += size * 1.3f
         val sub = line.subText
         if (options.showTranslation && options.content == ShareContent.LYRICS_TRANSLATION && !sub.isNullOrBlank() && sub != line.text) {
             y += 14f
             drawSubText(canvas, line, tx, y, room, 48f * options.translationScale,
-                Color.WHITE, fade, at, still)
+                Color.WHITE, if (options.reveal == ShareReveal.FULL_LINE) 0.95f else fade, at, still)
         }
     }
 
@@ -1167,8 +1153,8 @@ private class StylePainter(
             val ww = p.measureText(word.text)
             if (x + ww > left + maxW && x > left) { x = left; baseline += 118f }
             val progress = if (still || options.reveal == ShareReveal.FULL_LINE) 1f else ((at - word.startMs) * options.animSpeed / 300f).coerceIn(0f, 1f)
-            if (progress > 0f) {
-                p.alpha = (255 * progress).roundToInt()
+            run {
+                p.alpha = (255 * flowAlpha(progress)).roundToInt()
                 canvas.drawText(word.text, x, baseline, p)
             }
             x += ww + p.measureText(" ")
@@ -1234,8 +1220,8 @@ private class StylePainter(
             for (w in r) {
                 val ww = p.measureText(w.text)
                 val progress = if (still || options.reveal == ShareReveal.FULL_LINE) 1f else ((at - w.startMs) * options.animSpeed / 260f).coerceIn(0f, 1f)
-                if (progress > 0f) {
-                    p.alpha = (255 * progress).roundToInt()
+                run {
+                    p.alpha = (255 * flowAlpha(progress)).roundToInt()
                     canvas.drawText(w.text, x, baseline, p)
                 }
                 x += ww + space

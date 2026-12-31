@@ -1,6 +1,6 @@
 package com.music.bitchord.ui.player
 
-import android.content.Intent; import android.net.Uri
+import android.content.Intent
 import android.graphics.Bitmap
 import androidx.annotation.StringRes
 import androidx.compose.ui.draw.blur
@@ -27,7 +27,7 @@ import androidx.compose.material.icons.rounded.IosShare
 import androidx.compose.material.icons.rounded.Image
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Text; import androidx.compose.material3.Slider
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -167,7 +167,7 @@ internal fun AndroidLyricsShareSheet(
         style = style, pattern = pattern, font = shareFont, colours = colours,
         aspect = aspect, customName = customName, showLogo = showLogo,
         uploadedVideo = uploadedVideo, backgroundImage = backgroundImage, coverImage = coverImage, lyricsOffsetMs = lyricsOffsetMs, songSpeed = songSpeed, pitchSemitones = pitchSemitones,
-        textScale = textScale, showTranslation = showTranslation, content = content, reveal = reveal, lyricsOffsetMs = lyricsOffsetMs, visibleLines = visibleLines,
+        textScale = textScale, showTranslation = showTranslation, content = content, reveal = reveal, visibleLines = visibleLines,
         translationScale = translationScale, animSpeed = animSpeed,
         introSeconds = introSeconds.coerceIn(0, 10), introType = introType, animation = shareAnimation,
     )

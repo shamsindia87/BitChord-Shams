@@ -256,7 +256,7 @@ internal fun LockScreenPlayer(
     BoxWithConstraints(
         Modifier
             .fillMaxSize()
-            .background(PlayerColours.backgroundColour(rememberDominantArtworkColour(song.artworkUrl)) ?: Color.Black)
+            .background(PlayerColours.backgroundColour(rememberDominantArtworkColour(PlayerPlatform.host.rememberRemoteArtworkUrl(song).artworkAt(PLAYER_ART_PX))) ?: Color.Black)
             .pointerInput(unlockPx) {
                 // Anywhere on the screen, as long as the drag is mostly upward
                 // and nothing under it (the scrubber) has taken it first.

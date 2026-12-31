@@ -3,7 +3,7 @@ name: Debug APK
 on:
   workflow_dispatch:
   push:
-    branches: [lyrics-upgrade, shamschord]
+    branches: [lyrics-upgrade, shamschord, shamschord-colours]
 
 jobs:
   build-debug-apk:

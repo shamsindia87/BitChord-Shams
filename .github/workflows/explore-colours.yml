@@ -1,0 +1,18 @@
+name: explore-colours
+on:
+  push:
+    branches: [shamschord-colours]
+    paths: ['.github/workflows/explore-colours.yml']
+  workflow_dispatch:
+jobs:
+  explore:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Grep colour code
+        run: |
+          for p in 'PlayerColours' 'backgroundColour' 'solidBackground' 'chosenBackground' 'activeColour' 'inactiveColour' 'controlsColour' 'progressColour' 'Gradient' 'gradient' 'Brush' 'MeshBackdrop' 'mesh' 'scrim' 'Scrim' 'Lyrics' 'lyrics' 'chromeWhite' 'Color.White' 'dominant' 'vibrant' 'seed' 'ArtworkPalette' 'playerSolid' 'solid'; do echo "===== $p ====="; grep -rn --include='*.kt' -E "$p" sharedUi/src app/src 2>/dev/null | head -n 120; done
+          echo '===== PLAYER FILES ====='
+          find sharedUi/src -path '*player*' -name '*.kt' | sort
+          echo '===== SETTINGS FILES ====='
+          grep -rln --include='*.kt' -E 'chosen|PlayerColour|lyricsColour|backgroundColour' sharedUi/src app/src 2>/dev/null

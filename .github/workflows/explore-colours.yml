@@ -1,0 +1,85 @@
+name: explore-colours
+on:
+  push:
+    branches: [shamschord-colours]
+    paths: ['.github/workflows/explore-colours.yml']
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  patch:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: shamschord-colours
+          fetch-depth: 2
+      - name: Apply colour fixes 2
+        run: |
+          python3 - <<'PY'
+          import re, pathlib, subprocess
+          P=pathlib.Path('sharedUi/src/jvmSharedMain/kotlin/com/music/bitchord/ui/player')
+          def read(p): return p.read_text()
+          def write(p,s): p.write_text(s); print('patched',p)
+          print('=== LyricsViewToggle call sites ===')
+          subprocess.run("grep -rn 'LyricsViewToggle' sharedUi/src --include='*.kt'",shell=True)
+          print('=== KaraokeControl 70-220 ===')
+          print('\n'.join(read(P/'KaraokeControl.kt').split('\n')[70:220]))
+          print('=== NowPlaying 410-460 ===')
+          print('\n'.join(read(P/'NowPlayingScreen.kt').split('\n')[410:460]))
+          print('=== MeshGradient 70-150 ===')
+          print('\n'.join(read(P/'MeshGradient.kt').split('\n')[70:150]))
+          print('=== LockScreen 150-240 ===')
+          ls=list(pathlib.Path('sharedUi/src/androidMain').rglob('LockScreen*.kt'))
+          for f in ls: print(f); print('\n'.join(read(f).split('\n')[150:240]))
+          # move lyrics colour button out of provider sheet
+          f=P/'LyricsProviderSheet.kt'; s=read(f)
+          i=s.find('\n@Composable\nprivate fun LyricsColourButton')
+          code=''
+          if i>=0:
+              code=s[i:]; s=s[:i]
+          s=s.replace('LyricsColourButton()\n','')
+          write(f,s)
+          assert code, 'lyrics code not found'
+          done=False
+          for f in sorted(P.glob('*.kt')):
+              if f.name in ('KaraokeControl.kt','LyricsProviderSheet.kt'): continue
+              s=read(f)
+              if 'LyricsViewToggle(' in s:
+                  lines=s.split('\n')
+                  for idx,l in enumerate(lines):
+                      if 'LyricsViewToggle(' in l:
+                          indent=l[:len(l)-len(l.lstrip())]
+                          lines[idx:idx]=[indent+'LyricsColourButton()']
+                          s='\n'.join(lines)+code; write(f,s); done=True; print('inserted beside toggle in',f,idx+1); break
+              if done: break
+          if not done:
+              f=P/'KaraokeControl.kt'; s=read(f)
+              # insert inside toggle row: after first Spacer width in LyricsViewToggle function
+              lines=s.split('\n'); start=[i for i,l in enumerate(lines) if 'fun LyricsViewToggle' in l][0]
+              for j in range(start, min(start+120,len(lines))):
+                  if 'Spacer' in lines[j] and 'width' in lines[j]:
+                      indent=lines[j][:len(lines[j])-len(lines[j].lstrip())]
+                      lines[j+1:j+1]=[indent+'LyricsColourButton()',lines[j]]
+                      s='\n'.join(lines)+code; write(f,s); done=True; print('inserted in toggle',j+1); break
+          print('LYRICS_BUTTON_MOVED',done)
+          # flatten MeshGradientBackdrop
+          f=P/'MeshGradient.kt'; s=read(f)
+          for m in list(re.finditer(r'fun MeshGradientBackdrop\(',s))[::-1]:
+              b=s.find(') {',m.start())
+              if b<0: continue
+              sig=s[m.start():b]
+              mod='modifier' if 'modifier' in sig else 'Modifier'
+              inject=') {\n    SolidColourBackdrop(PlayerColours.backgroundColour(), '+mod+')\n    return'
+              s=s[:b]+inject+s[b+3:]; print('flattened MeshGradientBackdrop',sig[:120])
+          write(f,s)
+          PY
+      - name: Commit fixes 2
+        run: |
+          rm .github/workflows/explore-colours.yml
+          git config user.name github-actions
+          git config user.email github-actions@github.com
+          git add -A
+          git diff --cached --stat
+          git commit -m "Move lyrics colour beside toggle, flatten mesh gradient"
+          git push origin HEAD:shamschord-colours

@@ -9,16 +9,14 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - name: Dump targeted code 3
+      - name: Dump targeted code 4
         run: |
           P=sharedUi/src/jvmSharedMain/kotlin/com/music/bitchord/ui/player
-          echo '=== PlayerColours ==='; cat $P/PlayerColours.kt
-          echo '=== PlayerChrome ==='; cat $P/PlayerChrome.kt
-          echo '=== NowPlaying 330-445 ==='; sed -n '330,445p' $P/NowPlayingScreen.kt
-          echo '=== NowPlaying 1440-1520 ==='; sed -n '1440,1520p' $P/NowPlayingScreen.kt
-          echo '=== lyrics button grep ==='
-          grep -rn -E 'onLyrics|lyricsOpen|showLyrics|LyricsButton|lyrics.*Icon|Icon.*[Ll]yrics' sharedUi/src --include='*.kt' | cut -c1-220
-          echo '=== lockscreen files ==='
-          find sharedUi/src app/src -iname '*lock*' -name '*.kt'
-          echo '=== colour settings files ==='
-          grep -rln 'PlayerColourSettings\|ColourPicker\|ColorPicker' sharedUi/src --include='*.kt'
+          echo '=== PlayerControls 1-120 ==='; sed -n '1,120p' $P/PlayerControls.kt
+          echo '=== PlayerControls 740-860 ==='; sed -n '740,860p' $P/PlayerControls.kt
+          echo '=== ACTIVE_LYRICS files ==='; grep -rln 'ACTIVE_LYRICS' sharedUi/src app/src --include='*.kt' || true
+          echo '=== SolidColourBackdrop ==='; grep -rn -A 25 'fun SolidColourBackdrop' $P/*.kt
+          echo '=== rememberDominant ==='; grep -rn -B3 -A 30 'fun rememberDominantArtworkColour' sharedUi/src --include='*.kt' | head -n 80
+          echo '=== lockscreen files ==='; find sharedUi/src app/src -iname '*lock*' -name '*.kt'
+          echo '=== settings colour UI grep ==='; grep -rn -E 'Lyrics colour|Lyrics color|Active lyric|Inactive lyric|playerColours|PlayerColours' sharedUi/src --include='*.kt' | grep -v PlayerColours.kt | cut -c1-220 | head -n 80
+          true

@@ -1696,7 +1696,7 @@ fun SettingsScreen(
             }
         }
 
-        if (shows(SettingsCategory.LYRICS)) SearchableSettingsGroup(
+        if (shows(SettingsCategory.APPEARANCE)) SearchableSettingsGroup(
             search,
             header = "Lyrics Player colours",
             footer = "Background Auto follows the album cover. Picked lyric, progress and control colours are solid and never change with the cover, in the main player and on the lockscreen.",

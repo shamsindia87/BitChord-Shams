@@ -9,13 +9,15 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - name: Dump targeted code 5
+      - name: Dump targeted code 6
         run: |
+          set +e
           P=sharedUi/src/jvmSharedMain/kotlin/com/music/bitchord/ui/player
-          echo '=== PlayerColourSettings ==='; cat app/src/main/java/com/music/bitchord/settings/PlayerColourSettings.kt
+          echo '=== settings path ==='; find app/src -name 'PlayerColourSettings.kt'
+          F=$(find app/src -name 'PlayerColourSettings.kt' | head -1); echo $F; cat "$F"
+          echo '=== exactDominantColour ==='; grep -rn -A 60 'fun exactDominantColour' sharedUi/src --include='*.kt'
+          echo '=== backdrop 220-340 ==='; sed -n '220,340p' $P/ArtworkMeshBackdrop.kt
           echo '=== NowPlaying 350-445 ==='; sed -n '350,445p' $P/NowPlayingScreen.kt
-          echo '=== LockScreenPlayer colour grep ==='
-          grep -n -E 'ink|active|inactive|controls|progress|background|solid|Color|title|artist|Gradient|Brush|blur|scrim' sharedUi/src/androidMain/kotlin/com/music/bitchord/ui/player/LockScreenPlayer.kt | cut -c1-220 | head -n 100
-          echo '=== ArtworkMeshBackdrop 220-340 ==='; sed -n '220,340p' $P/ArtworkMeshBackdrop.kt
-          echo '=== ArtworkMeshBackdrop 430-520 ==='; sed -n '430,520p' $P/ArtworkMeshBackdrop.kt
+          echo '=== LockScreenPlayer grep ==='
+          grep -n -E 'ink|active|inactive|controls|progress|background|solid|Gradient|Brush|blur|scrim' sharedUi/src/androidMain/kotlin/com/music/bitchord/ui/player/LockScreenPlayer.kt | cut -c1-220 | head -n 80
           true

@@ -2162,9 +2162,10 @@ internal fun LyricsPanel(
                 animationSpec = tween(LYRIC_SETTLE_MS, easing = LYRIC_EASING),
                 label = "lyricBlur",
             )
+    val exactInactiveAlpha = PlayerColours.hasChosenInactiveLyrics() && !isActive
             val lineAlpha by animateFloatAsState(
                 targetValue = when {
-                    PlayerColours.hasChosenInactiveLyrics() && !isActive -> 1f
+                    exactInactiveAlpha -> 1f
                 
                     isActive -> 1f
                     // Reading by hand is not following along: the stack flattens

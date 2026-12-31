@@ -2164,7 +2164,7 @@ internal fun LyricsPanel(
             )
             val lineAlpha by animateFloatAsState(
                 targetValue = when {
-                    PlayerColours.hasChosenInactiveLyrics() && !isActive -> 1f;
+                    (PlayerColours.hasChosenInactiveLyrics() && !isActive) -> 1f
                 
                     isActive -> 1f
                     // Reading by hand is not following along: the stack flattens

@@ -9,19 +9,16 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - name: Dump targeted code 2
+      - name: Dump targeted code 3
         run: |
           P=sharedUi/src/jvmSharedMain/kotlin/com/music/bitchord/ui/player
-          A=sharedUi/src/androidMain/kotlin/com/music/bitchord/ui/player
-          echo '=== backdrop funs ==='
-          grep -n '^fun \|^@Composable\|^internal fun \|^private fun ' $P/ArtworkMeshBackdrop.kt
-          echo '=== backdrop 220-480 ==='
-          sed -n '220,480p' $P/ArtworkMeshBackdrop.kt
-          echo '=== exactDominant ==='
-          sed -n '1015,1085p' $P/ArtworkMeshBackdrop.kt
-          echo '=== Lyrics grep player ==='
-          grep -rn -n -E 'Lyrics|lyrics' $P/PlayerChrome.kt $P/NowPlayingScreen.kt $P/PlayerControls.kt $P/PlayerDock.kt $P/PlayerLyrics.kt | head -n 160
-          echo '=== LockScreen colour grep ==='
-          grep -n -E 'ink|active|inactive|controls|progress|backgroundColour|solidBackground|Color\.|title|artist' $A/LockScreenPlayer.kt | head -n 120
-          echo '=== NowPlaying colour grep ==='
-          grep -n -E 'chrome|titleColour|controlsColour|progressColour|Color\.White|Color\.Black|ink' $P/NowPlayingScreen.kt $P/PlayerControls.kt $P/PlayerChrome.kt | head -n 160
+          echo '=== PlayerColours ==='; cat $P/PlayerColours.kt
+          echo '=== PlayerChrome ==='; cat $P/PlayerChrome.kt
+          echo '=== NowPlaying 330-445 ==='; sed -n '330,445p' $P/NowPlayingScreen.kt
+          echo '=== NowPlaying 1440-1520 ==='; sed -n '1440,1520p' $P/NowPlayingScreen.kt
+          echo '=== lyrics button grep ==='
+          grep -rn -E 'onLyrics|lyricsOpen|showLyrics|LyricsButton|lyrics.*Icon|Icon.*[Ll]yrics' sharedUi/src --include='*.kt' | cut -c1-220
+          echo '=== lockscreen files ==='
+          find sharedUi/src app/src -iname '*lock*' -name '*.kt'
+          echo '=== colour settings files ==='
+          grep -rln 'PlayerColourSettings\|ColourPicker\|ColorPicker' sharedUi/src --include='*.kt'

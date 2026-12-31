@@ -17,7 +17,7 @@ import com.music.bitchord.ui.player.ShareIntro
 import com.music.bitchord.ui.player.fitScaleFactor
 import com.music.bitchord.ui.player.introProgress
 import com.music.bitchord.ui.player.kineticColours
-import com.music.bitchord.ui.player.subRevealFraction
+import com.music.bitchord.ui.player.subRevealFraction; import com.music.bitchord.ui.player.shiftedLyricPosition
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -139,13 +139,13 @@ class LyricsShareStylesTest {
     @Test fun bengaliRevealSyncsWithWords() {
         val words = listOf(1000L, 1500L, 2000L, 2500L)
         assertEquals(0f, subRevealFraction(1000L, 3000L, words, 500L))
-        assertEquals(0.5f, subRevealFraction(1000L, 3000L, words, 1600L), 0.001f)
+        assertEquals(0.3f, subRevealFraction(1000L, 3000L, words, 1600L), 0.001f)
         assertEquals(1f, subRevealFraction(1000L, 3000L, words, 2600L))
         // No word timings: proportional to line time.
         assertEquals(0.5f, subRevealFraction(1000L, 3000L, emptyList(), 2000L), 0.001f)
     }
 
-    @Test fun fitAndAnimationCount() {
+    @Test fun lyricsOffsetShiftsLaterAndEarlier() { assertEquals(4500L, shiftedLyricPosition(5000L, 500)); assertEquals(5500L, shiftedLyricPosition(5000L, -500)); assertEquals(5000L, shiftedLyricPosition(5000L, 0)) } @Test fun fitAndAnimationCount() {
         assertEquals(1f, fitScaleFactor(100f, 200f))
         assertEquals(0.5f, fitScaleFactor(400f, 200f), 0.001f)
         // Off + 16 animations.

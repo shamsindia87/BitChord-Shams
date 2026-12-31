@@ -82,12 +82,11 @@ jobs:
           s=sub(r'\?: Color\.White\.copy\(alpha','?: contrastColour().copy(alpha',s,'white alpha')
           s=sub(r'\?: Color\.White\b','?: contrastColour()',s,'white defaults')
           old='fun backgroundColour(autoDominant: Color? = null): Color? =\n        manualBackgroundColour() ?: autoDominant'
-          assert old in s, 'backgroundColour signature not found'
+          assert old in s
           s=s.replace(old,'fun backgroundColour(autoDominant: Color? = null): Color =\n        manualBackgroundColour() ?: autoDominant ?: solidBackground ?: Color.Black')
-          write(f,s); print(s[s.find('fun contrastColour')-200:s.find('fun contrastColour')+800])
-          f=P/'PlayerChrome.kt'; s=read(f); print('CHROME',s)
-          s=s.replace('PlayerColours.hasCustomColour','(PlayerColours.hasCustomColour || PlayerColours.solidBackground != null)')
-          s=s.replace('copy(alpha = chromeAlpha)','copy(alpha = if (PlayerColours.solidBackground != null) 1f else chromeAlpha)')
+          write(f,s)
+          f=P/'PlayerChrome.kt'; s=read(f)
+          s=s.replace('PlayerColours.hasCustom()','(PlayerColours.hasCustom() || PlayerColours.solidBackground != null)')
           write(f,s)
           f=P/'ArtworkMeshBackdrop.kt'; s=read(f)
           i=s.find('internal fun exactDominantColour'); assert i>=0
@@ -132,30 +131,26 @@ jobs:
               inject=') {\n    val solid = PlayerColours.backgroundColour(remember(image) { exactDominantColour(image) })\n    SolidColourBackdrop(solid, modifier)\n    return'
               s=s[:b]+inject+s[b+3:]; print('internal blur backdrop flattened')
           write(f,s)
-          for f in pathlib.Path('sharedUi/src').rglob('*.kt'):
+          print('=== lyrics button candidates ===')
+          subprocess.run("grep -rn -i -E 'lyrics' sharedUi/src/jvmSharedMain/kotlin/com/music/bitchord/ui/player --include='*.kt' | cut -c1-220 | head -n 120",shell=True)
+          print('=== lockscreen candidates ===')
+          subprocess.run("grep -rn -E 'activeColor|inactiveColor|ink|LockScreen' sharedUi/src/androidMain --include='*.kt' | cut -c1-220 | head -n 80",shell=True)
+          done=False
+          for f in sorted(P.glob('*.kt')):
               s=read(f)
-              if 'val activeColor =' in s or 'val inactiveColor =' in s:
-                  print('lockscreen-like',f)
-                  s=sub(r'val activeColor =[^\n]*','val activeColor = PlayerColours.activeColour()',s,str(f)+' active')
-                  s=sub(r'val inactiveColor =[^\n]*','val inactiveColor = PlayerColours.inactiveColour()',s,str(f)+' inactive')
-                  write(f,s)
-          f=P/'PlayerControls.kt'; s=read(f)
-          lines=s.split('\n')
-          for idx,l in enumerate(lines):
-              if 'onLyrics' in l: print('onLyrics line',idx+1,l); print('\n'.join(lines[idx:idx+55]))
-          if 'LyricsColourButton()' not in s:
-              done=False
+              if 'LyricsColourButton()' in s: done=True; break
+              lines=s.split('\n')
               for idx,l in enumerate(lines):
-                  if 'onLyrics' in l:
-                      for j in range(idx, min(idx+60,len(lines))):
+                  if re.search(r'lyrics',l,re.I) and re.search(r'Icon|Button|onClick|contentDescription',l):
+                      for j in range(idx, min(idx+40,len(lines))):
                           if 'Spacer' in lines[j] and 'width' in lines[j]:
                               indent=lines[j][:len(lines[j])-len(lines[j].lstrip())]
                               lines[j+1:j+1]=[indent+'LyricsColourButton()', lines[j]]
-                              done=True; print('inserted after line',j+1); break
+                              s='\n'.join(lines)+LYRICS_CODE; write(f,s); done=True; print('inserted in',f,'after',j+1); break
                   if done: break
-              assert done, 'lyrics spacer not found'
-              s='\n'.join(lines)+LYRICS_CODE; write(f,s)
-          print('=== remaining gradient/blur/scrim player+lockscreen ===')
+              if done: break
+          print('LYRICS_BUTTON_INSERTED',done)
+          print('=== remaining gradient/blur/scrim/blend ===')
           subprocess.run("grep -rn -E 'Brush|Gradient|gradient|Scrim|scrim|blur|BlendMode' sharedUi/src/jvmSharedMain/kotlin/com/music/bitchord/ui/player sharedUi/src/androidMain/kotlin/com/music/bitchord/ui/player --include='*.kt' | cut -c1-220",shell=True)
           PY
       - name: Commit fixes

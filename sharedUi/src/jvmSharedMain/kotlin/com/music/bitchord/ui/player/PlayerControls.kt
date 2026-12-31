@@ -621,7 +621,7 @@ internal fun BestPartPill(
                     text = label,
                     style = MaterialTheme.typography.labelLarge,
                     fontWeight = FontWeight.W700,
-                    color = Color.White,
+                    color = chromeWhite(1f),
                     maxLines = 1,
                 )
             }
@@ -704,7 +704,7 @@ internal fun TransportRow(
             // would shunt everything below it on every load.
             Box(Modifier.size(playTouch), contentAlignment = Alignment.Center) {
                 CircularProgressIndicator(
-                    color = Color.White,
+                    color = chromeWhite(1f),
                     strokeWidth = 3.dp,
                     modifier = Modifier.size(if (compact) 30.dp else 38.dp),
                 )
@@ -1689,8 +1689,8 @@ private fun PillSegment(
         val tint = when {
             vibrant && chrome -> brightRowInk()
             !highlighted -> chromeWhite(0.75f)
-            chrome -> Color.White.copy(alpha = CHROME_FULL_ALPHA)
-            else -> Color.White
+            chrome -> chromeWhite(1f)
+            else -> chromeWhite(1f)
         }
         Crossfade(
             targetState = loading,
@@ -1701,7 +1701,7 @@ private fun PillSegment(
             if (isLoading) {
                 CircularProgressIndicator(
                     modifier = Modifier.size(17.dp),
-                    color = Color.White,
+                    color = chromeWhite(1f),
                     strokeWidth = 2.dp,
                 )
             } else if (icon != null) {
@@ -1885,7 +1885,7 @@ internal fun BottomGlyph(
     // The lit tile dodged like the glyphs around it, so lyrics or the queue
     // being up reads in the cover's colour rather than as a white patch.
     val tileDodged = tileChrome && vibrant && BOTTOM_ROW_BRIGHT
-    val tileColor = if (tileDodged) brightRowInk() else chromeWhite(BOTTOM_ACTIVE_TILE_ALPHA)
+    val tileColor = contrastingCardSurface(PlayerColours.solidBackground ?: Color.Black, PlayerColours.chosenControlsColour())
     Box(
         modifier = Modifier
             .size(BOTTOM_ACTION_SIZE)

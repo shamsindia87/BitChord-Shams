@@ -100,17 +100,42 @@ object PlayerColours {
 
     fun isValidHex(value: String): Boolean = parse(value) != null
 
-    fun backgroundColour(): Color? = parse(palette.background)
+    fun manualBackgroundColour(): Color? = parse(palette.background)
+    val isAutoBackground: Boolean get() = manualBackgroundColour() == null
+    fun backgroundColour(autoDominant: Color? = null): Color? =
+        manualBackgroundColour() ?: autoDominant
 
     fun activeColour(alpha: Float = 1f): Color =
-        (parse(palette.activeLyrics) ?: Color.White).copy(alpha = alpha)
+        parse(palette.activeLyrics) ?: Color.White.copy(alpha = alpha)
 
+    fun hasChosenInactiveLyrics(): Boolean = parse(palette.inactiveLyrics) != null
+    fun hasChosenControls(): Boolean = parse(palette.controls) != null
+    fun chosenControlsColour(): Color? = parse(palette.controls)
     fun inactiveColour(alpha: Float = 1f): Color =
-        (parse(palette.inactiveLyrics) ?: Color.White).copy(alpha = alpha)
+        parse(palette.inactiveLyrics) ?: Color.White.copy(alpha = alpha)
 
     fun progressColour(alpha: Float = 1f): Color =
-        (parse(palette.progress) ?: Color.White).copy(alpha = alpha)
+        parse(palette.progress) ?: Color.White.copy(alpha = alpha)
 
     fun controlsColour(alpha: Float = 1f): Color =
-        (parse(palette.controls) ?: Color.White).copy(alpha = alpha)
+        parse(palette.controls) ?: readableOn(solidBackground ?: Color.Black).copy(alpha = alpha)
+}
+
+
+fun readableOn(background: Color): Color {
+    fun lin(c: Float): Double {
+        val v = c.toDouble()
+        return if (v <= 0.03928) v / 12.92
+        else Math.pow((v + 0.055) / 1.055, 2.4)
+    }
+    val lum = 0.2126 * lin(background.red) +
+        0.7152 * lin(background.green) + 0.0722 * lin(background.blue)
+    return if (lum > 0.179) Color.Black else Color.White
+}
+
+fun contrastingCardSurface(background: Color, ink: Color?): Color {
+    val surface = readableOn(background)
+    if (ink == null) return surface
+    return if (readableOn(surface) == readableOn(ink) || ink == surface)
+        readableOn(ink) else surface
 }

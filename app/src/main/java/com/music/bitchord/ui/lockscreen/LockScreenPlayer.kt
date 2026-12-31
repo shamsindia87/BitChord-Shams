@@ -27,6 +27,10 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import com.music.bitchord.ui.player.lockScreenCoverRequest
 import com.music.bitchord.ui.player.PlayerColours
+import com.music.bitchord.ui.player.readableOn
+import com.music.bitchord.ui.player.contrastingCardSurface
+import com.music.bitchord.ui.player.SolidColourBackdrop
+import com.music.bitchord.ui.player.rememberDominantArtworkColour
 import com.music.bitchord.ui.player.lockScreenRendition
 import androidx.compose.ui.geometry.Size
 import kotlin.math.ceil
@@ -252,7 +256,7 @@ internal fun LockScreenPlayer(
     BoxWithConstraints(
         Modifier
             .fillMaxSize()
-            .background(PlayerColours.backgroundColour() ?: Color.Black)
+            .background(PlayerColours.backgroundColour(rememberDominantArtworkColour(song.artworkUrl)) ?: Color.Black)
             .pointerInput(unlockPx) {
                 // Anywhere on the screen, as long as the drag is mostly upward
                 // and nothing under it (the scrubber) has taken it first.
@@ -422,11 +426,11 @@ private fun LockScreenSleeve(
     val backdropFrame = liveFrame.takeIf { followClip && clipShowing }
     val statusTop = stableStatusBarInsets().asPaddingValues().calculateTopPadding()
     // Behind the status bar and the clock, and a little past it.
-    val topBlurHeight = statusTop + if (largeClock) 168.dp else 96.dp
+    val topBlurHeight = 0.dp
 
     Box(Modifier.fillMaxSize()) {
         Box(Modifier.fillMaxSize().hazeSource(haze)) {
-            SleeveBackdrop(blur, backdropFrame, Modifier.fillMaxSize())
+            SolidColourBackdrop(PlayerColours.backgroundColour(rememberDominantArtworkColour(artworkUrl)) ?: Color.Black)
             if (stillAlpha > 0f && artworkUrl != null) {
                 AsyncImage(
                     // The player's own request: its decode, not a second one.
@@ -589,11 +593,11 @@ private fun SleeveBackdrop(blur: ImageBitmap?, frame: ImageBitmap?, modifier: Mo
 private val LIVE_BACKDROP_BLUR = 48.dp
 
 private val lyricsBlurStyle = HazeStyle(
-    backgroundColor = Color.Transparent,
+    backgroundColor = contrastingCardSurface(PlayerColours.solidBackground ?: Color.Black, PlayerColours.chosenControlsColour()),
     tints = emptyList(),
     blurRadius = 56.dp,
     noiseFactor = 0f,
-    fallbackTint = HazeTint(Color.Black.copy(alpha = 0.55f)),
+    fallbackTint = HazeTint(contrastingCardSurface(PlayerColours.solidBackground ?: Color.Black, PlayerColours.chosenControlsColour())),
 )
 
 /**
@@ -614,15 +618,15 @@ private fun Modifier.lockGlass(
 }
 
 private val edgeBlurStyle = HazeStyle(
-    backgroundColor = Color.Transparent,
+    backgroundColor = contrastingCardSurface(PlayerColours.solidBackground ?: Color.Black, PlayerColours.chosenControlsColour()),
     tints = emptyList(),
     blurRadius = 36.dp,
     noiseFactor = 0f,
-    fallbackTint = HazeTint(Color.Black.copy(alpha = 0.25f)),
+    fallbackTint = HazeTint(contrastingCardSurface(PlayerColours.solidBackground ?: Color.Black, PlayerColours.chosenControlsColour())),
 )
 
 private val cardGlassStyle = HazeStyle(
-    backgroundColor = Color.Transparent,
+    backgroundColor = contrastingCardSurface(PlayerColours.solidBackground ?: Color.Black, PlayerColours.chosenControlsColour()),
     tints = listOf(HazeTint(Color.White.copy(alpha = 0.10f))),
     blurRadius = 30.dp,
     noiseFactor = 0f,
@@ -630,11 +634,10 @@ private val cardGlassStyle = HazeStyle(
 )
 
 private val buttonGlassStyle = HazeStyle(
-    backgroundColor = Color.Transparent,
-    tints = listOf(HazeTint(Color.Black.copy(alpha = 0.16f))),
+    backgroundColor = contrastingCardSurface(PlayerColours.solidBackground ?: Color.Black, PlayerColours.chosenControlsColour()), tints = emptyList(),
     blurRadius = 24.dp,
     noiseFactor = 0f,
-    fallbackTint = HazeTint(Color.Black.copy(alpha = 0.38f)),
+    fallbackTint = HazeTint(contrastingCardSurface(PlayerColours.solidBackground ?: Color.Black, PlayerColours.chosenControlsColour())),
 )
 
 /**
@@ -833,7 +836,7 @@ private fun LockScreenClock(large: Boolean, haze: HazeState?, modifier: Modifier
             Text(
                 text = now.format(dateFormat),
                 style = TextStyle(fontFamily = family, fontSize = 23.sp, fontWeight = FontWeight.W700, letterSpacing = 0.sp),
-                color = Color.White.copy(alpha = 0.84f),
+                color = PlayerColours.controlsColour(1f),
                 modifier = Modifier.additiveChrome(true),
             )
             val timeStyle = TextStyle(
@@ -863,7 +866,7 @@ private fun LockScreenClock(large: Boolean, haze: HazeState?, modifier: Modifier
                 letterSpacing = (-0.2).sp,
                 fontFeatureSettings = CLOCK_FEATURES,
             ),
-            color = Color.White.copy(alpha = 0.86f),
+            color = PlayerColours.controlsColour(1f),
             modifier = Modifier.additiveChrome(true),
         )
         Spacer(Modifier.width(22.dp))
@@ -871,7 +874,7 @@ private fun LockScreenClock(large: Boolean, haze: HazeState?, modifier: Modifier
             text = now.format(dateFormat),
             style = TextStyle(fontFamily = family, fontSize = 25.sp, fontWeight = FontWeight.W700, letterSpacing = (-0.2).sp),
             color = VibrantChromeInk,
-            modifier = Modifier.vibrantChrome(true),
+            modifier = Modifier,
         )
     }
 }
@@ -978,11 +981,11 @@ private fun GlassText(text: String, style: TextStyle, haze: HazeState, modifier:
 private class GlassGlyphs(val path: Path, val size: IntSize)
 
 private val clockGlassStyle = HazeStyle(
-    backgroundColor = Color.Transparent,
+    backgroundColor = contrastingCardSurface(PlayerColours.solidBackground ?: Color.Black, PlayerColours.chosenControlsColour()),
     tints = listOf(HazeTint(Color.White.copy(alpha = 0.38f))),
     blurRadius = 14.dp,
     noiseFactor = 0f,
-    fallbackTint = HazeTint(Color.White.copy(alpha = 0.6f)),
+    fallbackTint = HazeTint(contrastingCardSurface(PlayerColours.solidBackground ?: Color.Black, PlayerColours.chosenControlsColour())),
 )
 
 /** The glass card, holding the main player's own credits, scrubber and transport. */
@@ -1081,7 +1084,7 @@ private fun QuickAction(
             painter = icon,
             contentDescription = contentDescription,
             tint = if (active) Color.Black else VibrantChromeInk,
-            modifier = Modifier.size(iconSize).vibrantChrome(!active),
+            modifier = Modifier.size(iconSize),
         )
     }
 }

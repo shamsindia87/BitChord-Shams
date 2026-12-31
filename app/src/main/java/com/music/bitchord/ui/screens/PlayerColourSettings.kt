@@ -62,7 +62,7 @@ fun PlayerColourSettings() {
     Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)) {
         Text(
             "Solid colours for the main player and lockscreen. " +
-                "Background Auto follows the album cover; lyric colours stay fixed.",
+                "Background Auto is a flat solid in the exact dominant album colour; lyric, progress and control colours stay fixed.",
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )

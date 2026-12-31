@@ -96,7 +96,7 @@ fun LockScreenNowPlaying(
     swipe: LockScreenTrackSwipe,
     modifier: Modifier = Modifier,
 ) {
-    CompositionLocalProvider(LocalPlayerChrome provides true) {
+    CompositionLocalProvider(LocalPlayerChrome provides false) {
         Column(modifier.fillMaxWidth()) {
             SlidingSongInfo(
                 song = song,
@@ -131,7 +131,7 @@ fun LockScreenNowPlaying(
 @Composable
 private fun LockCredits(song: Song) {
     var titleOverflowing by remember(song.videoId) { mutableStateOf(false) }
-    val artistColor = chromeWhite(0.55f)
+    val artistColor = chromeWhite(1f)
     // The blend is on the sliding box round both blocks: a layer per block
     // would add each onto the other mid-slide rather than onto the cover.
     Column(
@@ -141,7 +141,7 @@ private fun LockCredits(song: Song) {
         MarqueeText(
             text = song.title,
             style = MaterialTheme.typography.titleLarge.copy(fontSize = LOCK_CREDIT_SIZE),
-            color = PlayerColours.progressColour(),
+            color = chromeWhite(1f),
             leading = if (song.isExplicit == true) {
                 { ExplicitBadge(color = artistColor) }
             } else {
@@ -187,9 +187,9 @@ private fun LockScrubber(positionMs: () -> Long, durationMs: Long, onSeek: (Long
             },
             idleHeight = 6.dp,
             activeHeight = 11.dp,
-            vibrant = ink != null && !PlayerColours.hasCustom(),
-            activeColor = PlayerColours.parse(PlayerColours.palette.activeLyrics)?.copy(alpha = 0.92f) ?: ink?.active ?: Color.White.copy(alpha = 0.92f),
-            inactiveColor = PlayerColours.parse(PlayerColours.palette.inactiveLyrics)?.copy(alpha = 0.26f) ?: ink?.inactive ?: Color.White.copy(alpha = 0.26f),
+            vibrant = false,
+            activeColor = PlayerColours.parse(PlayerColours.palette.activeLyrics)? ?: ink?.active ?: Color.White,
+            inactiveColor = PlayerColours.parse(PlayerColours.palette.inactiveLyrics)? ?: ink?.inactive ?: Color.White,
             markerColor = PlayerColours.parse(PlayerColours.palette.progress)?.copy(alpha = 0.5f) ?: ink?.marker ?: Color.White.copy(alpha = 0.5f),
             modifier = Modifier.weight(1f).padding(horizontal = 8.dp),
         )
@@ -245,7 +245,7 @@ private fun LockTransport(
                 onClick = onToggleLike,
                 haptic = if (liked) Haptic.ToggleOff else Haptic.ToggleOn,
                 iconSize = 25.dp,
-                vibrant = !PlayerColours.hasCustom(),
+                vibrant = false,
             )
         } else {
             Spacer(Modifier.size(34.dp))
@@ -294,7 +294,7 @@ private fun LockTransport(
             contentDescription = stringResource(if (lyricsOpen) Res.string.close_lyrics else Res.string.open_lyrics),
             onClick = onToggleLyrics,
             highlighted = lyricsOpen,
-            vibrant = !PlayerColours.hasCustom(),
+            vibrant = false,
         )
     }
 }

@@ -13,6 +13,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
@@ -234,6 +235,9 @@ fun FullArtworkBlurBackdrop(
     image: ImageBitmap?,
     modifier: Modifier = Modifier,
 ) {
+    val solid = PlayerColours.backgroundColour(remember(image) { exactDominantColour(image) })
+    SolidColourBackdrop(solid ?: Color.Black, modifier)
+    return
     FullArtworkBlurBackdrop(image, modifier, mix = null, currentIsOutgoing = false)
 }
 
@@ -985,3 +989,64 @@ private fun Int.lifted(): Int {
 
 private const val MESH_VIBRANCE = 1.12f
 private const val MESH_FLOOR = 0.045f
+
+
+private val dominantColourCache = mutableMapOf<String, Color>()
+
+/**
+ * Exact dominant artwork colour for Background Auto: the most frequent opaque
+ * RGB pixel in the decoded cover, returned unchanged. No preset/palette
+ * snapping, averaging, darkening or lightening. Cached per artwork URL, so
+ * it changes with each song and is stable for a given cover.
+ */
+@Composable
+fun rememberDominantArtworkColour(imageUrl: String?): Color? {
+    val context = LocalPlatformContext.current
+    val cached = imageUrl?.let { dominantColourCache[it] }
+    val colour by produceState<Color?>(cached, imageUrl) {
+        if (imageUrl.isNullOrBlank()) { value = null; return@produceState }
+        dominantColourCache[imageUrl]?.let { value = it; return@produceState }
+        val request = artworkPixelsRequest(context, imageUrl, 544, 544)
+        val result = SingletonImageLoader.get(context).execute(request)
+        val bitmap = (result as? SuccessResult)?.image?.toImageBitmap()
+            ?: return@produceState
+        val exact = withContext(Dispatchers.Default) {
+            val pixels = bitmap.argbPixels()
+            val counts = HashMap<Int, Int>()
+            var best = 0; var bestCount = 0
+            for (px in pixels) {
+                if ((px ushr 24) < 128) continue
+                val rgb = px and 0xFFFFFF
+                val n = (counts[rgb] ?: 0) + 1
+                counts[rgb] = n
+                if (n > bestCount) { bestCount = n; best = rgb }
+            }
+            if (bestCount == 0) null else Color(0xFF000000.toInt() or best)
+        }
+        if (exact != null) dominantColourCache[imageUrl] = exact
+        value = exact
+    }
+    return colour
+}
+
+/** Truly flat solid background: one colour, no mesh/gradient/blur/tint. */
+@Composable
+fun SolidColourBackdrop(colour: Color, modifier: Modifier = Modifier) {
+    SideEffect { PlayerColours.solidBackground = colour }
+    Box(modifier.fillMaxSize().background(colour))
+}
+
+
+internal fun exactDominantColour(bitmap: ImageBitmap?): Color? {
+    if (bitmap == null) return null
+    val counts = HashMap<Int, Int>()
+    var best = 0; var bestCount = 0
+    for (px in bitmap.argbPixels()) {
+        if ((px ushr 24) < 128) continue
+        val rgb = px and 0xFFFFFF
+        val n = (counts[rgb] ?: 0) + 1
+        counts[rgb] = n
+        if (n > bestCount) { bestCount = n; best = rgb }
+    }
+    return if (bestCount == 0) null else Color(0xFF000000.toInt() or best)
+}

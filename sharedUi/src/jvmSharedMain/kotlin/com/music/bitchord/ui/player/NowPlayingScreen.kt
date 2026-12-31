@@ -365,6 +365,9 @@ private fun PlayerMeshBackdrop(
     ambient: AutoMixAmbient,
     entry: QueueEntryIdentity?,
 ) {
+    val solid = PlayerColours.backgroundColour(rememberDominantArtworkColour(imageUrl))
+    SolidColourBackdrop(solid ?: Color.Black, modifier)
+    return
     val seed = ambient.incoming?.mesh
     val snapKey = rememberAmbientSnapKey(ambient.snapKey(seed != null))
     val mix = ambient.mixFor(seed != null)
@@ -419,6 +422,9 @@ private fun LegacyMeshBackdrop(
     ambient: AutoMixAmbient,
     entry: QueueEntryIdentity?,
 ) {
+    val solid = PlayerColours.backgroundColour(rememberDominantArtworkColour(imageUrl))
+    SolidColourBackdrop(solid ?: Color.Black, modifier)
+    return
     val url = imageUrl ?: ambient.incoming?.resolvedUrl
     val settled = ambient.incoming?.palette
     val requestedSnap = ambient.snapKey(settled != null)
@@ -647,7 +653,7 @@ internal fun autoMixStaticSleeveShare(fullBleed: Boolean, settledShare: Float, r
 /** The same bottom feather for the sleeve and a still drawn below the hero host. */
 private fun Modifier.artworkBottomFade(shown: () -> Float, fraction: () -> Float): Modifier = drawWithContent {
     drawContent()
-    val share = shown()
+    val share = 0f
     if (share > 0f) {
         drawRect(
             brush = Brush.verticalGradient(
@@ -671,7 +677,7 @@ private fun Modifier.artworkBottomFade(shown: () -> Float, fraction: () -> Float
  */
 private fun Modifier.artworkEndFade(shown: () -> Float, fraction: Float): Modifier = drawWithContent {
     drawContent()
-    val share = shown()
+    val share = 0f
     if (share > 0f) {
         val rtl = layoutDirection == LayoutDirection.Rtl
         val start = size.width * (1f - fraction)
@@ -1054,7 +1060,7 @@ fun NowPlayingScreen(
     // samples the upper band rather than the whole sleeve because that is what
     // lies beneath the status bar when the player expands to full bleed.
     val artTopLuminance = rememberArtworkTopBandLuminance(remoteArt, ART_PX)
-    val artworkStatusScrimAlpha = topBandScrimAlpha(artTopLuminance)
+    val artworkStatusScrimAlpha = 0f
 
     // Media-player convention: the player always owns light status icons. The
     // top treatment below, rather than a window-flag flip per cover, provides
@@ -2393,14 +2399,14 @@ fun NowPlayingScreen(
     LaunchedEffect(spotifyCanvasPresentation) { reportLiveCanvas(spotifyCanvasPresentation) }
     DisposableEffect(Unit) { onDispose { reportLiveCanvas(false) } }
     val frostOff by PlayerSettings.reduceDynamicBlur.collectAsStateWithLifecycle()
-    val frost = if (frostOff) null else PlayerPlatform.host.rememberPlayerFrost()
+    val frost = null
     FrostedPlayerFrame(
         modifier = modifier,
         // Off where a music video is the backdrop: it can go bright under the
         // controls. On over a Canvas: the controls only show with its dim and
         // glass deck up, so the glyphs blend into the blurred, darkened clip.
         // And off everywhere with "Disable blend effects".
-        chrome = !disableBlendEffects && !videoFullscreen,
+        chrome = false,
         softened = !spotifyCanvasPresentation &&
             (playerTheme == PlayerTheme.DEFAULT || playerTheme == PlayerTheme.LEGACY),
         frost = frost,
@@ -3277,7 +3283,7 @@ fun NowPlayingScreen(
                 val playerSubviewOpen = lyricsOpen || queueOpen || lyricsOffsetOpen ||
                     showAudioPipeline || showCast || showAudioOutput || showVideoQuality || showLyricsProviders ||
                     lyricsShare != null
-                val topGradientAlpha = if (playerSubviewOpen) {
+                val topGradientAlpha = 0f
                     maxOf(artworkStatusScrimAlpha, SUBVIEW_STATUS_SCRIM_MIN_ALPHA)
                 } else {
                     artworkStatusScrimAlpha

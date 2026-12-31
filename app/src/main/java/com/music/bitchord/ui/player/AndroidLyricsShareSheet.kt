@@ -27,7 +27,7 @@ import androidx.compose.material.icons.rounded.IosShare
 import androidx.compose.material.icons.rounded.Image
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Text
+import androidx.compose.material3.Text; import androidx.compose.material3.Slider
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -556,12 +556,12 @@ internal fun AndroidLyricsShareSheet(
                     )
                     // As dark as the export's: about the player's own backdrop.
                     Box(Modifier.matchParentSize().background(Color.Black.copy(alpha = CLIP_SCRIM)))
-                    CardPreview(painter, bitmap, timeline.takeIf { isVideo }, Modifier.matchParentSize())
+                    CardPreview(painter, bitmap, timeline.takeIf { isVideo }, songSpeed, Modifier.matchParentSize())
                     if (exporting) ExportSpinner(exportProgress)
                 }
             } else {
                 Box(modifier = preview, contentAlignment = Alignment.Center) {
-                    CardPreview(painter, bitmap, timeline.takeIf { isVideo }, Modifier.matchParentSize())
+                    CardPreview(painter, bitmap, timeline.takeIf { isVideo }, songSpeed, Modifier.matchParentSize())
                     if (exporting) ExportSpinner(exportProgress)
                 }
             }

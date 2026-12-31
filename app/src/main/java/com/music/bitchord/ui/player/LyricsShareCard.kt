@@ -90,7 +90,7 @@ internal suspend fun lyricsCardPainter(
     creditName: String = BRAND,
     /** Animation/intro templates: one sung line (+ its Bengali) per card. */
     oneLinePerCard: Boolean = false,
-    reveal: ShareReveal = ShareReveal.WORD_BY_WORD,
+    reveal: ShareReveal = ShareReveal.WORD_BY_WORD, lyricsOffsetMs: Int = 0,
 ): LyricsCardPainter = withContext(Dispatchers.Default) {
     val type = Fonts(context)
     val cover = card.artworkUrl?.let { loadBitmap(context, it) }
@@ -115,7 +115,7 @@ internal suspend fun lyricsCardPainter(
     if (!story && layouts.any { it.height != tallest }) {
         layouts = pages.map { layoutOf(it, tallest.toFloat()) }
     }
-    LyricsCardPainter(layouts.zip(pages) { layout, lines -> CardPage(layout, lines) }, reveal = reveal)
+    LyricsCardPainter(layouts.zip(pages) { layout, lines -> CardPage(layout, lines) }, reveal = reveal, lyricsOffsetMs = lyricsOffsetMs)
 }
 
 /** One card of a share: its layout and the picked lines that landed on it. */
@@ -322,7 +322,7 @@ private fun layoutStory(
 internal class LyricsCardPainter internal constructor(
     /** The share's cards in order; the painter shows the one being sung. */
     private val pages: List<CardPage>,
-    private val reveal: ShareReveal = ShareReveal.WORD_BY_WORD,
+    private val reveal: ShareReveal = ShareReveal.WORD_BY_WORD, private val lyricsOffsetMs: Int = 0,
 ) : SharePainter {
     /** How many cards the picked lines were dealt over. */
     override val pageCount: Int get() = pages.size
@@ -414,10 +414,10 @@ internal class LyricsCardPainter internal constructor(
         if (bitmap.width != width || bitmap.height != height) {
             canvas.save()
             canvas.scale(bitmap.width / width.toFloat(), bitmap.height / height.toFloat())
-            drawOn(canvas, positionMs)
+            drawOn(canvas, positionMs?.let { shiftedLyricPosition(it, lyricsOffsetMs) })
             canvas.restore()
         } else {
-            drawOn(canvas, positionMs)
+            drawOn(canvas, positionMs?.let { shiftedLyricPosition(it, lyricsOffsetMs) })
         }
         return bitmap
     }
@@ -537,7 +537,7 @@ internal class LyricsCardPainter internal constructor(
         val distance = kotlin.math.abs(lineRank.toFloat() - activeRank)
         val alpha = row.paint.alpha * falloffAt(distance)
         val start = line.startMs ?: timing?.timeMs ?: 0L
-        val swept = timing != null && timing.isWordSynced && reveal == ShareReveal.WORD_BY_WORD
+        val swept = timing != null && reveal == ShareReveal.WORD_BY_WORD
 
         if (!swept) {
             // No word timings (or a script the sweep can't follow): the line
@@ -583,9 +583,8 @@ internal class LyricsCardPainter internal constructor(
         // How far the sweep has got, in this row's own characters.
         val revealedInLine = if (row.isSub) {
             val lead = timing.text.length.coerceAtLeast(1)
-            (timing.revealedChars(positionMs) / lead).coerceIn(0f, 1f) * (line.subText?.length ?: 0)
-        } else {
-            timing.revealedChars(positionMs)
+            if (timing.isWordSynced) (timing.revealedChars(positionMs) / lead).coerceIn(0f, 1f) * (line.subText?.length ?: 0) else ((positionMs - timing.startMs).toFloat() / (timing.endMs - timing.startMs).coerceAtLeast(1)).coerceIn(0f, 1f) * (line.subText?.length ?: 0)
+        } else { if (timing.isWordSynced) timing.revealedChars(positionMs) else ((positionMs - timing.startMs).toFloat() / (timing.endMs - timing.startMs).coerceAtLeast(1)).coerceIn(0f, 1f) * line.text.length
         }
         val revealed = (revealedInLine - row.start).coerceIn(0f, row.text.length.toFloat())
         val sung = positionMs >= timing.endMs

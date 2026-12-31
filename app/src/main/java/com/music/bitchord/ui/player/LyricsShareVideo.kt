@@ -438,7 +438,7 @@ private fun validExport(out: File, expectedMs: Long): Boolean { if (!out.exists(
                     )
                     .build(),
             )
-                .setRemoveVideo(true).setSpeed(androidx.media3.common.SpeedParameters(songSpeed))
+                .setRemoveVideo(true).setSpeed(object : androidx.media3.common.SpeedProvider { override fun getSpeed(timeUs: Long): Float = songSpeed; override fun getNextSpeedChangeTimeUs(timeUs: Long): Long = C.TIME_UNSET })
                 .build()
         }
         sequences += EditedMediaItemSequence.Builder(pieces).build()

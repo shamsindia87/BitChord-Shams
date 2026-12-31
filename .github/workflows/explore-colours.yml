@@ -22,43 +22,24 @@ jobs:
           def write(p,s): p.write_text(s); print('patched',p)
           f=P/'LyricsProviderSheet.kt'; s=read(f)
           i=s.find('\n@Composable\nprivate fun LyricsColourButton')
-          assert i>=0, 'lyrics code not found in provider sheet'
+          assert i>=0
           code=s[i:]; s=s[:i].replace('LyricsColourButton()\n','')
           write(f,s)
-          f=P/'KaraokeControl.kt'; s=read(f)
-          old='''        left = {
-              Row(verticalAlignment = Alignment.CenterVertically) {
-                  RomanizationToggle(state.romanization, ink, onRomanization)
-                  if (state.karaoke) {
-                      Spacer(Modifier.width(10.dp))
-                      translate()
-                  }
-              }
-          },'''
-          assert old in s, 'LyricsToggles left row not found'
-          new='''        left = {
-              Row(verticalAlignment = Alignment.CenterVertically) {
-                  RomanizationToggle(state.romanization, ink, onRomanization)
-                  if (state.karaoke) {
-                      Spacer(Modifier.width(10.dp))
-                      translate()
-                  }
-                  Spacer(Modifier.width(10.dp))
-                  LyricsColourButton()
-              }
-          },'''
-          s=s.replace(old,new)+code
-          write(f,s)
-          print('LYRICS_BUTTON_BESIDE_TOGGLES True')
+          f=P/'KaraokeControl.kt'; s=read(f); lines=s.split('\n'); done=False
+          for idx,l in enumerate(lines):
+              if 'RomanizationToggle(state.romanization' in l:
+                  indent=l[:len(l)-len(l.lstrip())]
+                  lines[idx+1:idx+1]=[indent+'Spacer(Modifier.width(10.dp))',indent+'LyricsColourButton()']
+                  done=True; print('inserted after romanization',idx+1); break
+          assert done
+          write(f,'\n'.join(lines)+code)
           for f in pathlib.Path('sharedUi/src/androidMain').rglob('LockScreen*.kt'):
               s=read(f)
               s=re.sub(r'val activeColor =[^\n]*','val activeColor = PlayerColours.activeColour()',s)
               s=re.sub(r'val inactiveColor =[^\n]*','val inactiveColor = PlayerColours.inactiveColour()',s)
               s=re.sub(r'val markerColor =[^\n]*','val markerColor = PlayerColours.progressColour()',s)
               write(f,s)
-          print('=== lockscreen ink/title ===')
-          subprocess.run("grep -rn -E 'brightRowInk|sliderInk|titleColor|artistColor|Color.White|chromeWhite' sharedUi/src/androidMain/kotlin/com/music/bitchord/ui/player --include='*.kt' | cut -c1-220",shell=True)
-          print('=== player backdrop gradient call sites ===')
+          subprocess.run("grep -rn -E 'brightRowInk|sliderInk|Color.White|chromeWhite' sharedUi/src/androidMain/kotlin/com/music/bitchord/ui/player --include='*.kt' | cut -c1-220",shell=True)
           subprocess.run("grep -rn -E 'MeshGradientBackground|ArtworkMeshBackdrop|FullArtworkBlurBackdrop|LegacyMeshBackdrop|SolidColourBackdrop' sharedUi/src --include='*.kt' | cut -c1-220",shell=True)
           PY
       - name: Commit fixes 3

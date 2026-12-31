@@ -9,10 +9,15 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - name: Grep colour code
+      - name: Dump targeted code
         run: |
-          for p in 'PlayerColours' 'backgroundColour' 'solidBackground' 'chosenBackground' 'activeColour' 'inactiveColour' 'controlsColour' 'progressColour' 'Gradient' 'gradient' 'Brush' 'MeshBackdrop' 'mesh' 'scrim' 'Scrim' 'Lyrics' 'lyrics' 'chromeWhite' 'Color.White' 'dominant' 'vibrant' 'seed' 'ArtworkPalette' 'playerSolid' 'solid'; do echo "===== $p ====="; grep -rn --include='*.kt' -E "$p" sharedUi/src app/src 2>/dev/null | head -n 120; done
-          echo '===== PLAYER FILES ====='
-          find sharedUi/src -path '*player*' -name '*.kt' | sort
-          echo '===== SETTINGS FILES ====='
-          grep -rln --include='*.kt' -E 'chosen|PlayerColour|lyricsColour|backgroundColour' sharedUi/src app/src 2>/dev/null
+          P=sharedUi/src/jvmSharedMain/kotlin/com/music/bitchord/ui/player
+          A=sharedUi/src/androidMain/kotlin/com/music/bitchord/ui/player
+          echo '=== exactDominantColour def ==='
+          grep -rn -A 70 'fun exactDominantColour' sharedUi/src --include='*.kt'
+          echo '=== PlayerColours ==='
+          cat -n $P/PlayerColours.kt
+          echo '=== ArtworkMeshBackdrop grep ==='
+          grep -n -E 'fun |Gradient|gradient|Brush|blur|scrim|Scrim|alpha|draw|Mesh|solid|backgroundColour|exactDominant|AsyncImage|Box|Canvas' $P/ArtworkMeshBackdrop.kt
+          echo '=== ArtworkMeshBackdrop 200-500 ==='
+          sed -n '200,500p' $P/ArtworkMeshBackdrop.kt | cat -n
